@@ -1,0 +1,215 @@
+"
+Portable acceptance checks for canonical addresses, closed rings, subdivision contacts and the bounded core.
+"
+Class {
+	#name : 'BVCArchitectPlanetGridTest',
+	#superclass : 'TestCase',
+	#category : 'BVC-Architect-Tests',
+	#package : 'BVC-Architect-Tests'
+}
+
+{ #category : 'fixtures' }
+BVCArchitectPlanetGridTest >> referenceGrid [
+	^ BVCArchitectPlanetGrid
+		planet: 'reference-planet'
+		version: 1
+		coreRadiusMeters: 1
+]
+
+{ #category : 'tests' }
+BVCArchitectPlanetGridTest >> testAddressesRoundTripWithPlanetAndGridVersion [
+	| grid address restored otherGrid |
+	grid := self referenceGrid.
+	address := grid
+			addressAtFace: #ny
+			course: 49
+			u: 63
+			v: 64.
+	restored := grid addressFromArray: address asArray.
+	self assert: restored equals: address.
+	self assert: restored hash equals: address hash.
+	self
+		assert: (grid addressFromArray: grid coreAddress asArray)
+		equals: grid coreAddress.
+	otherGrid := BVCArchitectPlanetGrid
+			planet: 'reference-planet'
+			version: 2
+			coreRadiusMeters: 1.
+	self should: [ otherGrid addressFromArray: address asArray ] raise: Error.
+	self
+		should: [ grid
+				addressAtFace: #ny
+				course: 49
+				u: 128
+				v: 0 ]
+		raise: Error.
+	self
+		should: [ grid
+				addressAtFace: #core
+				course: 0
+				u: 0
+				v: 0 ]
+		raise: Error
+]
+
+{ #category : 'tests' }
+BVCArchitectPlanetGridTest >> testCoreAndShellShareTheSameRadius [
+	| grid shell |
+	grid := self referenceGrid.
+	self
+		assert: (grid
+				addressAtX: 0
+				y: 0
+				z: 0)
+		equals: grid coreAddress.
+	self
+		assert: (grid
+				addressAtX: 1
+				y: 0
+				z: 0) course
+		equals: 0.
+	self assert: (grid addressBelow: grid coreAddress) isNil.
+	shell := OrderedCollection new.
+	grid addressesAbove: grid coreAddress do: [ :address | shell add: address ].
+	self assert: shell size equals: 24.
+	shell
+		do: [ :address |
+			self assert: (grid addressBelow: address) equals: grid coreAddress.
+			(grid cornersOf: address atOuterBoundary: false)
+				do: [ :corner |
+					| lengthSquared |
+					lengthSquared := corner
+							inject: 0
+							into: [ :sum :coordinate | sum + coordinate squared ].
+					self assert: (lengthSquared - 1) abs < 1e-12 ] ]
+]
+
+{ #category : 'tests' }
+BVCArchitectPlanetGridTest >> testEquatorialCoursesCloseInBothDirections [
+	| grid |
+	grid := self referenceGrid.
+	#(50 1000 2000)
+		do: [ :referenceRadius |
+			#(0 500)
+				do: [ :altitude |
+					| course resolution start |
+					course := referenceRadius + altitude - grid coreRadiusMeters.
+					resolution := grid resolutionForCourse: course.
+					start := grid
+							addressAtFace: #px
+							course: course
+							u: 0
+							v: resolution // 2.
+					#(#positiveU #negativeU)
+						do: [ :direction |
+							| address |
+							address := start.
+							1
+								to: 4 * resolution
+								do: [ :step |
+									address := grid neighbourOf: address across: direction.
+									step < (4 * resolution) ifTrue: [ self deny: address = start ] ].
+							self assert: address equals: start ] ] ]
+]
+
+{ #category : 'tests' }
+BVCArchitectPlanetGridTest >> testPointOnFaceTieUsesStableAxisPriority [
+	| grid address |
+	grid := self referenceGrid.
+	address := grid
+			addressAtX: 40
+			y: 40
+			z: 0.
+	self assert: address face equals: #px.
+	self assert: address u equals: (grid resolutionForCourse: address course) - 1.
+	self assert: (grid neighbourOf: address across: #positiveU) face equals: #py
+]
+
+{ #category : 'tests' }
+BVCArchitectPlanetGridTest >> testSixFaceEdgesShareExactCorners [
+	| grid course resolution edges |
+	grid := self referenceGrid.
+	course := 49.
+	resolution := grid resolutionForCourse: course.
+	edges := {{#positiveU.
+				resolution - 1.
+				19}.
+			{#negativeU.
+				0.
+				19}.
+			{#positiveV.
+				19.
+				resolution - 1}.
+			{#negativeV.
+				19.
+				0}}.
+	grid faces
+		do: [ :face |
+			edges
+				do: [ :edge |
+					| address neighbour shared reverse |
+					address := grid
+							addressAtFace: face
+							course: course
+							u: edge second
+							v: edge third.
+					neighbour := grid neighbourOf: address across: edge first.
+					self deny: neighbour face = face.
+					reverse := edges
+							anySatisfy: [ :candidate | (grid neighbourOf: neighbour across: candidate first) = address ].
+					self assert: reverse.
+					shared := (grid cornersOf: address atOuterBoundary: false)
+							intersection: (grid cornersOf: neighbour atOuterBoundary: false).
+					self assert: shared size equals: 2 ] ]
+]
+
+{ #category : 'tests' }
+BVCArchitectPlanetGridTest >> testSubdividedCourseKeepsAllFourTowerContacts [
+	| grid |
+	grid := self referenceGrid.
+	#(50 1000 2000)
+		do: [ :referenceRadius |
+			| course resolution lower children childCorners |
+			course := referenceRadius - grid coreRadiusMeters.
+			resolution := grid resolutionForCourse: course.
+			[ (grid resolutionForCourse: course + 1) = resolution ]
+				whileTrue: [ course := course + 1 ].
+			lower := grid
+					addressAtFace: #px
+					course: course
+					u: resolution // 2
+					v: resolution // 2.
+			children := OrderedCollection new.
+			grid addressesAbove: lower do: [ :address | children add: address ].
+			self assert: children size equals: 4.
+			self assert: children asSet size equals: 4.
+			childCorners := Set new.
+			children
+				do: [ :address |
+					self assert: (grid addressBelow: address) equals: lower.
+					childCorners addAll: (grid cornersOf: address atOuterBoundary: false) ].
+			self assert: childCorners size equals: 9.
+			self
+				assert: ((grid cornersOf: lower atOuterBoundary: true)
+						allSatisfy: [ :corner | childCorners includes: corner ]) ]
+]
+
+{ #category : 'tests' }
+BVCArchitectPlanetGridTest >> testSurfacePhaseOnReferencePlanets [
+	| grid |
+	grid := self referenceGrid.
+	#(50 1000 2000)
+		with: #(128 2048 4096)
+		do: [ :referenceRadius :expected |
+			self
+				assert: (grid resolutionForCourse: referenceRadius - grid coreRadiusMeters)
+				equals: expected.
+			0
+				to: 500
+				do: [ :altitude |
+					| radius resolution width |
+					radius := referenceRadius + altitude.
+					resolution := grid resolutionForCourse: radius - grid coreRadiusMeters.
+					width := 2 * radius / resolution.
+					self assert: (width between: 2 / 3 and: 4 / 3) ] ]
+]
