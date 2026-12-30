@@ -84,6 +84,63 @@ BVCArchitectPlanetGridTest >> testCoreAndShellShareTheSameRadius [
 					self assert: (lengthSquared - 1) abs < 1e-12 ] ]
 ]
 
+{ #category : 'tests - plotting' }
+BVCArchitectPlanetGridTest >> testCorePlotAndFirstBand [
+	| grid core first |
+	grid := self referenceGrid.
+	core := grid coreAddress.
+	self assert: (grid plotAnchorFor: core) equals: core.
+	self assert: (grid plotBelow: core) isNil.
+	self should: [ grid plotNeighbourOf: core across: #positiveU ] raise: Error.
+	first := Set new.
+	grid plotsAbove: core do: [ :a | first add: a ].
+	self assert: first size equals: 6.
+	grid faces
+		do: [ :face |
+			| anchor above |
+			0
+				to: 3
+				do: [ :course |
+					| last |
+					last := (grid resolutionForCourse: course) - 1.
+					self
+						assert: (grid
+								plotAnchorFor: (grid
+										addressAtFace: face
+										course: course
+										u: last
+										v: last))
+						equals: core ].
+			anchor := grid
+					addressAtFace: face
+					course: 4
+					u: 0
+					v: 0.
+			self assert: (first includes: anchor).
+			self assert: (grid plotBelow: anchor) equals: core.
+			4
+				to: 11
+				do: [ :course |
+					| last |
+					last := (grid resolutionForCourse: course) - 1.
+					self
+						assert: (grid
+								plotAnchorFor: (grid
+										addressAtFace: face
+										course: course
+										u: last
+										v: last))
+						equals: anchor ].
+			above := OrderedCollection new.
+			grid plotsAbove: anchor do: [ :a | above add: a ].
+			self assert: above size equals: 16.
+			self assert: above asSet size equals: 16.
+			above
+				do: [ :a |
+					self assert: a course equals: 12.
+					self assert: (grid plotBelow: a) equals: anchor ] ]
+]
+
 { #category : 'tests' }
 BVCArchitectPlanetGridTest >> testEquatorialCoursesCloseInBothDirections [
 	| grid |
@@ -110,6 +167,151 @@ BVCArchitectPlanetGridTest >> testEquatorialCoursesCloseInBothDirections [
 									address := grid neighbourOf: address across: direction.
 									step < (4 * resolution) ifTrue: [ self deny: address = start ] ].
 							self assert: address equals: start ] ] ]
+]
+
+{ #category : 'tests - plotting' }
+BVCArchitectPlanetGridTest >> testPlotAnchorsThroughSubdivision [
+	| grid anchor last above |
+	grid := self referenceGrid.
+	anchor := grid
+			addressAtFace: #pz
+			course: 1364
+			u: 896
+			v: 1208.
+	last := grid
+			addressAtFace: #pz
+			course: 1371
+			u: 1807
+			v: 2431.
+	self assert: (grid plotAnchorFor: last) equals: anchor.
+	self
+		assert: (grid
+				plotAnchorFor: (grid
+						addressAtFace: #pz
+						course: 1364
+						u: 903
+						v: 1215))
+		equals: anchor.
+	self
+		deny: (grid
+				plotAnchorFor: (grid
+						addressAtFace: #pz
+						course: 1365
+						u: 1808
+						v: 2431)) = anchor.
+	self
+		deny: (grid
+				plotAnchorFor: (grid
+						addressAtFace: #pz
+						course: 1365
+						u: 1807
+						v: 2432)) = anchor.
+	above := OrderedCollection new.
+	grid plotsAbove: last do: [ :a | above add: a ].
+	self assert: above size equals: 4.
+	self assert: above asSet size equals: 4.
+	above
+		do: [ :a |
+			self assert: a course equals: 1372.
+			self assert: (grid plotBelow: a) equals: anchor ].
+	self
+		assert: (above
+				includes: (grid
+						plotAnchorFor: (grid
+								addressAtFace: #pz
+								course: 1372
+								u: 1807
+								v: 2431)))
+]
+
+{ #category : 'tests - plotting' }
+BVCArchitectPlanetGridTest >> testPlotContactsAcrossAllFaceSeams [
+	| grid edges |
+	grid := self referenceGrid.
+	edges := #(positiveU negativeU positiveV negativeV).
+	grid faces
+		do: [ :face |
+			0
+				to: 24
+				by: 8
+				do: [ :u |
+					0
+						to: 24
+						by: 8
+						do: [ :v |
+							| anchor neighbours |
+							anchor := grid
+									addressAtFace: face
+									course: 12
+									u: u
+									v: v.
+							neighbours := edges
+									collect: [ :edge | grid plotNeighbourOf: anchor across: edge ].
+							self assert: neighbours asSet size equals: 4.
+							self deny: (neighbours includes: anchor).
+							neighbours
+								do: [ :other |
+									self
+										assert: (edges
+												anySatisfy: [ :edge | (grid plotNeighbourOf: other across: edge) = anchor ]) ].
+							0
+								to: 7
+								do: [ :i |
+									{{0.
+											i}.
+										{7.
+											i}.
+										{i.
+											0}.
+										{i.
+											7}}
+										with: #(negativeU positiveU negativeV positiveV)
+										do: [ :offset :edge |
+											| cell |
+											cell := grid
+													addressAtFace: face
+													course: 12
+													u: u + offset first
+													v: v + offset second.
+											self
+												assert: (grid plotAnchorFor: (grid neighbourOf: cell across: edge))
+												equals: (grid plotNeighbourOf: anchor across: edge) ] ] ] ] ]
+]
+
+{ #category : 'tests - plotting' }
+BVCArchitectPlanetGridTest >> testPlotScopeAndOrdinaryBands [
+	| grid anchor other next |
+	grid := self referenceGrid.
+	anchor := grid
+			addressAtFace: #pz
+			course: 1324
+			u: 896
+			v: 1208.
+	#(1325 1326)
+		do: [ :course |
+			self
+				assert: (grid
+						plotAnchorFor: (grid
+								addressAtFace: #pz
+								course: course
+								u: 901
+								v: 1211))
+				equals: anchor ].
+	next := OrderedCollection new.
+	grid plotsAbove: anchor do: [ :a | next add: a ].
+	self assert: next size equals: 1.
+	self assert: (grid plotBelow: next first) equals: anchor.
+	other := BVCArchitectPlanetGrid
+			planet: 'reference-planet'
+			version: 2
+			coreRadiusMeters: 1.
+	self should: [ other plotAnchorFor: anchor ] raise: Error.
+	other := BVCArchitectPlanetGrid
+			planet: 'another'
+			version: 1
+			coreRadiusMeters: 1.
+	self should: [ other plotAnchorFor: grid coreAddress ] raise: Error.
+	self should: [ grid plotNeighbourOf: anchor across: #unknown ] raise: Error
 ]
 
 { #category : 'tests' }

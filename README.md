@@ -38,3 +38,23 @@ side through the same subdivision.
 GT and GemStone DevKit 3.7.5 ran the same seven grid checks. They cover
 address round trips, edge contacts on all six faces, equatorial closure in
 both directions, split courses and the core boundary.
+
+## Planetary plots
+
+Send `plotAnchorFor:` to the grid with a canonical construction address.
+It returns a `BVCArchitectGridAddress` scoped to the same planet and version.
+The core and courses 0–3 map to the core address. After that, the anchor
+is the low-U, low-V cell of an 8 × 8 block footprint at course 4, 12, 20, …
+Each footprint follows all subdivisions for eight courses. For a one-metre
+core the first band starts at radius 5 m and reaches 32 × 32 cells per face
+at radius 11 m.
+
+`plotNeighbourOf:across:`, `plotBelow:` and `plotsAbove:do:` accept any cell
+in a plot and return or visit neighbouring anchors. Lateral edges use the
+same symbols as `neighbourOf:across:`. The core has no side or lower plot.
+Iterate all upper contacts, since the first six plots on FirstPlanet each
+touch sixteen in the second band. Check fixtures using their full geometry.
+
+Run `BVCArchitectPlanetGridTest suite run` in GT. Plot mapping has been
+checked on GT only. It derives geometry without allocating land or
+assigning player rights.

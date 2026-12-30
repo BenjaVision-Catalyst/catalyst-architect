@@ -280,6 +280,90 @@ BVCArchitectPlanetGrid >> newAddressAtFace: aFace course: aCourse u: aU v: aV [
 		v: aV
 ]
 
+{ #category : 'plotting' }
+BVCArchitectPlanetGrid >> plotAnchorFor: address [
+	"Identify a plot by its innermost low-U, low-V cell. The core and first four shell courses form one plot."
+
+	| start span |
+	self validateAddress: address.
+	address course < 4 ifTrue: [ ^ self coreAddress ].
+	start := (address course - 4) // 8 * 8 + 4.
+	span := 8
+			* ((self resolutionForCourse: address course) // (self resolutionForCourse: start)).
+	^ self
+		addressAtFace: address face
+		course: start
+		u: address u // span * 8
+		v: address v // span * 8
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlanetGrid >> plotBelow: address [
+	"Accept any cell in the plot, including a descendant of its inner footprint."
+
+	| anchor |
+	anchor := self plotAnchorFor: address.
+	anchor isCore ifTrue: [ ^ nil ].
+	^ self plotAnchorFor: (self addressBelow: anchor)
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlanetGrid >> plotNeighbourOf: address across: edge [
+	"Cross the outer edge of the eight-cell footprint using ordinary seam navigation."
+
+	| anchor boundary |
+	anchor := self plotAnchorFor: address.
+	anchor isCore ifTrue: [ self error: 'The core plot has no lateral edge' ].
+	boundary := self
+			addressAtFace: anchor face
+			course: anchor course
+			u: anchor u + (edge = #positiveU ifTrue: [ 7 ] ifFalse: [ 0 ])
+			v: anchor v + (edge = #positiveV ifTrue: [ 7 ] ifFalse: [ 0 ]).
+	^ self plotAnchorFor: (self neighbourOf: boundary across: edge)
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlanetGrid >> plotsAbove: address do: aBlock [
+	"Visit each touching plot once, even across several resolution changes."
+
+	| anchor course resolution ratio |
+	anchor := self plotAnchorFor: address.
+	anchor isCore
+		ifTrue: [ resolution := self resolutionForCourse: 4.
+			self faces
+				do: [ :face |
+					0
+						to: resolution - 1
+						by: 8
+						do: [ :v |
+							0
+								to: resolution - 1
+								by: 8
+								do: [ :u |
+									aBlock
+										value: (self
+												addressAtFace: face
+												course: 4
+												u: u
+												v: v) ] ] ].
+			^ self ].
+	course := anchor course + 8.
+	ratio := (self resolutionForCourse: course)
+			// (self resolutionForCourse: anchor course).
+	0
+		to: ratio - 1
+		do: [ :row |
+			0
+				to: ratio - 1
+				do: [ :column |
+					aBlock
+						value: (self
+								addressAtFace: anchor face
+								course: course
+								u: anchor u * ratio + (column * 8)
+								v: anchor v * ratio + (row * 8)) ] ]
+]
+
 { #category : 'radial courses' }
 BVCArchitectPlanetGrid >> resolutionForCourse: aCourse [
 	| scaledRadius resolution |
