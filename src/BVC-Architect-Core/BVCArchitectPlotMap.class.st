@@ -8,7 +8,9 @@ Class {
 		'grid',
 		'areas',
 		'byPlot',
-		'byBeacon'
+		'byBeacon',
+		'clock',
+		'stewardship'
 	],
 	#category : 'BVC-Architect-Core',
 	#package : 'BVC-Architect-Core'
@@ -17,6 +19,11 @@ Class {
 { #category : 'instance creation' }
 BVCArchitectPlotMap class >> on: aGrid [
 	^ self new initializeOn: aGrid
+]
+
+{ #category : 'initialization' }
+BVCArchitectPlotMap class >> on: aGrid clock: secondsBlock [
+	^ (self on: aGrid) clock: secondsBlock
 ]
 
 { #category : 'private' }
@@ -72,7 +79,11 @@ BVCArchitectPlotMap >> assessmentAt: anchor owner: ownerId vertical: vertical [
 	decision := BVCArchitectPlotDecision new
 			reason: (vertical ifTrue: [ #vertical ] ifFalse: [ #allowed ])
 			score: (self score: projected).
-	(vertical or: [ decision isRestricted not ]) ifTrue: [ ^ decision ].	"For a restricted merge every contributing holding must already be restricted and improve."
+	(vertical or: [ decision isRestricted not ])
+		ifTrue: [ ^ self
+				checkProtection: decision
+				at: anchor
+				for: ownerId ].	"For a restricted merge every contributing holding must already be restricted and improve."
 	projected remove: anchor.
 	[ projected isEmpty ]
 		whileFalse: [ | prior |
@@ -82,7 +93,10 @@ BVCArchitectPlotMap >> assessmentAt: anchor owner: ownerId vertical: vertical [
 						reason: #compactness
 						score: decision compactness ].
 			projected removeAll: prior ].
-	^ decision
+	^ self
+		checkProtection: decision
+		at: anchor
+		for: ownerId
 ]
 
 { #category : 'private' }
@@ -108,6 +122,25 @@ BVCArchitectPlotMap >> checkAddition: anchor to: area [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotMap >> checkProtection: decision at: anchor for: player [
+	| details |
+	decision isAllowed ifFalse: [ ^ decision ].
+	details := Dictionary new.
+	(self interestsAt: anchor for: player)
+		do: [ :key |
+			| area action |
+			area := key first.
+			action := key last.
+			details
+				at: {area identifier.
+						action}
+				put: {area owner.
+						area permissionFor: player action: action} ].
+	decision applyInterests: details.
+	^ decision
+]
+
+{ #category : 'private' }
 BVCArchitectPlotMap >> checkRemoval: anchor from: area [
 	| remaining |
 	(byPlot at: anchor ifAbsent: [ nil ]) == area
@@ -130,6 +163,11 @@ BVCArchitectPlotMap >> checkRemoval: anchor from: area [
 	^ BVCArchitectPlotDecision new
 		reason: #allowed
 		score: (self scoreAfterRemoving: anchor owner: area owner)
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> clock: secondsBlock [
+	clock := secondsBlock
 ]
 
 { #category : 'accessing' }
@@ -167,6 +205,35 @@ BVCArchitectPlotMap >> connectedTo: seed in: area excluding: omitted [
 		accepting: [ :a | a ~= omitted and: [ (byPlot at: a ifAbsent: [ nil ]) == area ] ]
 ]
 
+{ #category : 'private' }
+BVCArchitectPlotMap >> consumeHoldingIn: nearby at: seconds into: affected [
+	"The nearest edge of each combined holding contributes. Keep all ties."
+
+	| seed ownerId holding nearest contributors width |
+	seed := nearby keys anyOne.
+	ownerId := (byPlot at: seed) owner.
+	holding := self horizontalFrom: seed owner: ownerId.
+	nearest := nearby at: seed.
+	contributors := Set new.
+	holding
+		do: [ :p |
+			| distance |
+			distance := nearby removeKey: p ifAbsent: [ nil ].
+			distance
+				ifNotNil: [ distance < nearest
+						ifTrue: [ nearest := distance.
+							contributors removeAll ].
+					distance = nearest ifTrue: [ contributors add: (byPlot at: p) ] ] ].
+	nearest = 1 ifTrue: [ ^ self ].
+	width := self rings widthFor: holding stars: (self starsFor: ownerId).
+	contributors
+		do: [ :area |
+			nearest <= (1 + (area remainingWidth: width at: seconds))
+				ifTrue: [ affected
+						add: {area.
+								#reserve} ] ]
+]
+
 { #category : 'beacons' }
 BVCArchitectPlotMap >> found: areaId named: aName owner: ownerId beacon: beaconId at: cell [
 	| anchor area decision |
@@ -187,6 +254,7 @@ BVCArchitectPlotMap >> found: areaId named: aName owner: ownerId beacon: beaconI
 			identifier: areaId
 			named: aName
 			owner: ownerId.
+	area recordActivityAt: self now.
 	self
 		install: beaconId
 		at: anchor
@@ -240,10 +308,60 @@ BVCArchitectPlotMap >> install: beaconId at: anchor in: area [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotMap >> interestsAt: anchor for: player [
+	"The reverse search covers the automatic ring and at most six extra rings."
+
+	| affected nearby seconds |
+	affected := Set new.
+	(areas isEmpty
+		or: [ areas size = 1 and: [ areas values anyOne owner = player ] ])
+		ifTrue: [ ^ affected ].
+	seconds := self now.
+	nearby := Dictionary new.
+	self
+		radialTo: anchor
+		do: [ :p |
+			byPlot
+				at: p
+				ifPresent: [ :area |
+					area owner ~= player
+						ifTrue: [ affected
+								add: {area.
+										#connect} ] ] ].
+	self rings
+		from: {anchor}
+		through: 7
+		do: [ :ring :distance |
+			ring
+				do: [ :p |
+					byPlot
+						at: p
+						ifPresent: [ :area |
+							area owner ~= player
+								ifTrue: [ distance = 1
+										ifTrue: [ affected
+												add: {area.
+														#connect} ].
+									nearby at: p put: distance ] ] ] ].
+	(nearby values allSatisfy: [ :distance | distance = 1 ]) ifTrue: [ ^ affected ].
+	[ nearby isEmpty ]
+		whileFalse: [ self
+				consumeHoldingIn: nearby
+				at: seconds
+				into: affected ].
+	^ affected
+]
+
+{ #category : 'private' }
 BVCArchitectPlotMap >> lateralTo: anchor do: aBlock [
 	anchor isCore ifTrue: [ ^ self ].
 	#(positiveU negativeU positiveV negativeV)
 		do: [ :edge | aBlock value: (grid plotNeighbourOf: anchor across: edge) ]
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> now [
+	^ clock ifNil: [ DateAndTime now asSeconds ] ifNotNil: [ clock value ]
 ]
 
 { #category : 'accessing' }
@@ -274,6 +392,19 @@ BVCArchitectPlotMap >> previewRemoval: cell from: areaId [
 BVCArchitectPlotMap >> radialTo: anchor do: aBlock [
 	(grid plotBelow: anchor) ifNotNil: [ :below | aBlock value: below ].
 	grid plotsAbove: anchor do: aBlock
+]
+
+{ #category : 'permissions' }
+BVCArchitectPlotMap >> recordBuildActivityAt: cell by: actor authorizedBy: mayBuild [
+	"The writer supplies its existing build authorization for this actor and area."
+
+	| area |
+	area := self areaAt: cell.
+	area ifNil: [ ^ false ].
+	self requireString: actor.
+	(mayBuild value: actor value: area) ifFalse: [ ^ false ].
+	area recordActivityAt: self now.
+	^ true
 ]
 
 { #category : 'private' }
@@ -311,6 +442,21 @@ BVCArchitectPlotMap >> requireString: value [
 		ifFalse: [ self error: 'Expected a nonempty identifier or name' ]
 ]
 
+{ #category : 'permissions' }
+BVCArchitectPlotMap >> reservationWidthAt: cell [
+	| area holding width |
+	area := self areaAt: cell.
+	area ifNil: [ ^ 0 ].
+	holding := self holdingAt: cell.
+	width := self rings widthFor: holding stars: (self starsFor: area owner).
+	^ area remainingWidth: width at: self now
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> rings [
+	^ BVCArchitectPlotRings new grid: grid
+]
+
 { #category : 'private' }
 BVCArchitectPlotMap >> score: anchors [
 	^ BVCArchitectPlotSpan new compactnessOf: anchors on: grid
@@ -338,4 +484,40 @@ BVCArchitectPlotMap >> scoreAfterRemoving: anchor owner: ownerId [
 			lowest := lowest ifNil: [ score ] ifNotNil: [ lowest min: score ].
 			neighbours := neighbours difference: component ].
 	^ lowest
+]
+
+{ #category : 'permissions' }
+BVCArchitectPlotMap >> setPermission: action for: player to: rule in: areaId by: actor [
+	| area |
+	area := areas at: areaId ifAbsent: [ ^ self reject: #unknownArea ].
+	area owner = actor ifFalse: [ ^ self reject: #notOwner ].
+	self requireString: player.
+	((#(connect reserve) identityIncludes: action)
+		and: [ #(ask allow deny) identityIncludes: rule ])
+		ifFalse: [ ^ self reject: #invalidPermission ].
+	area
+		set: action
+		for: player
+		to: rule.
+	^ self accepted
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> starsFor: ownerId [
+	^ stewardship
+		ifNil: [ 3 ]
+		ifNotNil: [ stewardship at: ownerId ifAbsent: [ 3 ] ]
+]
+
+{ #category : 'permissions' }
+BVCArchitectPlotMap >> stewardshipFor: ownerId stars: stars [
+	"Resolved input only. New and unavailable evidence use the neutral tier."
+
+	self requireString: ownerId.
+	(stars == #new or: [ stars isInteger and: [ stars between: 1 and: 5 ] ])
+		ifFalse: [ self error: 'Invalid land stewardship tier' ].
+	stewardship ifNil: [ stewardship := Dictionary new ].
+	stewardship
+		at: ownerId copy
+		put: (stars = #new ifTrue: [ 3 ] ifFalse: [ stars ])
 ]

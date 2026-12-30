@@ -297,6 +297,21 @@ BVCArchitectPlotMapTest >> testPreviewAndWarningThresholds [
 				named: 'End'
 				owner: 'Ada'
 				beacon: 'end'
+				at: candidate) reason
+		equals: #conditional.
+	self
+		assert: (map
+				setPermission: #connect
+				for: 'Ada'
+				to: #allow
+				in: 'farm'
+				by: 'Jupiter') isAllowed.
+	self
+		assert: (map
+				found: 'end'
+				named: 'End'
+				owner: 'Ada'
+				beacon: 'end'
 				at: candidate) isAllowed.
 	self assert: (map holdingAt: candidate) size equals: 1.
 	self assert: (map holdingAt: (self x: 0 y: 0)) size equals: 9

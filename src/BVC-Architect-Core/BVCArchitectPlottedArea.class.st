@@ -8,7 +8,9 @@ Class {
 		'identifier',
 		'name',
 		'owner',
-		'beacons'
+		'beacons',
+		'permissions',
+		'lastActivity'
 	],
 	#category : 'BVC-Architect-Core',
 	#package : 'BVC-Architect-Core'
@@ -55,6 +57,41 @@ BVCArchitectPlottedArea >> name [
 { #category : 'accessing' }
 BVCArchitectPlottedArea >> owner [
 	^ owner copy
+]
+
+{ #category : 'accessing' }
+BVCArchitectPlottedArea >> permissionFor: player action: action [
+	(#(connect reserve) includes: action)
+		ifFalse: [ self error: 'Unknown plotting permission' ].
+	player = owner ifTrue: [ ^ #allow ].
+	permissions ifNil: [ ^ #ask ].
+	^ permissions
+		at: {action.
+				player}
+		ifAbsent: [ #ask ]
+]
+
+{ #category : 'private' }
+BVCArchitectPlottedArea >> recordActivityAt: seconds [
+	lastActivity := (lastActivity ifNil: [ seconds ]) max: seconds
+]
+
+{ #category : 'accessing' }
+BVCArchitectPlottedArea >> remainingWidth: width at: seconds [
+	| remaining |
+	remaining := 120 * 86400 - (seconds - lastActivity) min: 90 * 86400.
+	^ (width * (remaining max: 0) / (90 * 86400)) ceiling
+]
+
+{ #category : 'private' }
+BVCArchitectPlottedArea >> set: action for: player to: rule [
+	| key |
+	key := {action.
+			player copy}.
+	permissions ifNil: [ permissions := Dictionary new ].
+	rule = #ask
+		ifTrue: [ permissions removeKey: key ifAbsent: [  ] ]
+		ifFalse: [ permissions at: key put: rule ]
 ]
 
 { #category : 'private' }

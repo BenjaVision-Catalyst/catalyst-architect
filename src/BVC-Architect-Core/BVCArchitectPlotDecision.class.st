@@ -6,15 +6,45 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'reason',
-		'compactness'
+		'compactness',
+		'interests'
 	],
 	#category : 'BVC-Architect-Core',
 	#package : 'BVC-Architect-Core'
 }
 
+{ #category : 'private' }
+BVCArchitectPlotDecision >> applyInterests: affected [
+	"Keyed by named area. Refusal takes precedence over unanswered interests."
+
+	interests := affected.
+	interests
+		valuesDo: [ :entry |
+			entry last = #deny ifTrue: [ reason := #denied ].
+			(entry last = #ask and: [ reason ~= #denied ])
+				ifTrue: [ reason := #conditional ] ]
+]
+
 { #category : 'accessing' }
 BVCArchitectPlotDecision >> compactness [
 	^ compactness
+]
+
+{ #category : 'accessing' }
+BVCArchitectPlotDecision >> interests [
+	"Each pair of area ID and action maps to its owner and standing response."
+
+	| result |
+	result := Dictionary new.
+	interests
+		ifNotNil: [ interests
+				keysAndValuesDo: [ :key :entry |
+					result
+						at: {key first copy.
+								key last}
+						put: {entry first copy.
+								entry last} ] ].
+	^ result
 ]
 
 { #category : 'accessing' }
@@ -36,6 +66,15 @@ BVCArchitectPlotDecision >> reason [
 BVCArchitectPlotDecision >> reason: aSymbol score: percentage [
 	reason := aSymbol.
 	compactness := percentage
+]
+
+{ #category : 'accessing' }
+BVCArchitectPlotDecision >> stakeholders [
+	| players |
+	players := Set new.
+	self interests
+		valuesDo: [ :entry | entry last = #ask ifTrue: [ players add: entry first ] ].
+	^ players
 ]
 
 { #category : 'accessing' }

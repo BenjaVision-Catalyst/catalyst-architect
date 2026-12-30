@@ -87,5 +87,37 @@ A horizontal addition below 45% must improve every holding it joins.
 Radial additions to the same area are exempt.
 
 Run `BVCArchitectPlotMapTest suite run` in GT. The map is in memory.
-The caller is responsible for serialising changes and checking permission.
-No world objects are placed or removed by these operations.
+The writer must serialize changes and authorize the actor to manage the
+applicant area. No world objects are placed or removed by these operations.
+
+## Plot protection
+
+Founding, previewing an addition and applying it use the same consent
+check. A border includes horizontal corners and the immediate radial face
+contacts. Additional square rings use the combined lateral holding. The
+nearest contributing areas share ties and each has its own activity clock.
+The reverse search visits at most seven rings around a candidate. Measuring
+an affected holding still depends on its size.
+
+The area owner can set standing rules separately for `#connect` and
+`#reserve`. Supply the authenticated owner as the last argument.
+
+```smalltalk
+map setPermission: #connect for: 'Ada' to: #allow in: 'farm' by: 'Jupiter'.
+map setPermission: #reserve for: 'Ada' to: #ask in: 'farm' by: 'Jupiter'.
+```
+
+The default is `#ask`. Inspect `decision interests` for a dictionary from
+`{areaId. action}` to `{ownerId. rule}`. The same area can require both
+actions. `decision stakeholders` deduplicates owners with unanswered
+interests. Any `#deny` gives `#denied`, otherwise any unanswered interest
+gives `#conditional`. Neither changes membership or creates a request.
+The applicant's own interests require no consent.
+
+Pass a resolved land stewardship tier (1–5 or `#new`) to
+`stewardshipFor:stars:`. New or missing ratings use tier 3.
+`reservationWidthAt:` reports the effective extra width at a member cell.
+Use `recordBuildActivityAt:by:authorizedBy:` with a trusted two-argument
+block checking the actor and area for build access. The default clock uses
+real seconds. Tests inject a seconds block through `on:clock:`.
+Run `BVCArchitectPlotProtectionTest suite run` in GT.
