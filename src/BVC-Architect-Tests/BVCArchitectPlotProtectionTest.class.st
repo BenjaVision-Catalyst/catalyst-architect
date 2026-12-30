@@ -355,6 +355,52 @@ BVCArchitectPlotProtectionTest >> testReputationAndCompleteRings [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotProtectionTest >> testReservationOverlapUsesOneVotePerOwner [
+	self
+		field: 'west'
+		owner: 'Ada'
+		x: 0
+		size: 8.
+	self
+		field: 'east'
+		owner: 'Jupiter'
+		x: 11
+		size: 8.
+	self
+		assert: (map
+				propose: (self x: 9 y: 3)
+				found: 'Grace'
+				named: 'Grace'
+				beacon: 'Grace'
+				as: 'plan'
+				by: 'Grace')
+		equals: #draft.
+	self
+		assert: (map
+				extend: 'plan'
+				with: (self x: 9 y: 4)
+				by: 'Grace')
+		equals: #draft.
+	self assert: (map submit: 'plan' by: 'Grace') equals: #pending.
+	self
+		assert: ((map proposalAt: 'plan') interests allSatisfy: [ :e | e fifth = #reserve ]).
+	self assert: map takeProposalNotices size equals: 2.
+	self
+		assert: (map
+				respond: #approve
+				to: 'plan'
+				by: 'Ada')
+		equals: #pending.
+	self
+		assert: (map
+				respond: #approve
+				to: 'plan'
+				by: 'Jupiter')
+		equals: #approved.
+	self assert: (map plotsIn: 'Grace') size equals: 2
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotProtectionTest >> testSharedBoundaryAndActivity [
 	| west east shared |
 	self

@@ -10,7 +10,11 @@ Class {
 		'byPlot',
 		'byBeacon',
 		'clock',
-		'stewardship'
+		'stewardship',
+		'proposals',
+		'closed',
+		'notices',
+		'reviewing'
 	],
 	#category : 'BVC-Architect-Core',
 	#package : 'BVC-Architect-Core'
@@ -27,6 +31,14 @@ BVCArchitectPlotMap class >> on: aGrid clock: secondsBlock [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotMap >> accept: proposal review: review [
+	review publishInto: self.
+	self finish: proposal as: #approved.
+	self reconcileClaims.
+	^ #approved
+]
+
+{ #category : 'private' }
 BVCArchitectPlotMap >> accepted [
 	^ BVCArchitectPlotDecision new reason: #allowed score: nil
 ]
@@ -37,7 +49,9 @@ BVCArchitectPlotMap >> add: cell to: areaId [
 	area := areas at: areaId ifAbsent: [ ^ self reject: #unknownArea ].
 	anchor := grid plotAnchorFor: cell.
 	decision := self checkAddition: anchor to: area.
-	decision isAllowed ifTrue: [ byPlot at: anchor put: area ].
+	(self canStage: decision at: anchor)
+		ifTrue: [ byPlot at: anchor put: area.
+			self reconcileClaims ].
 	^ decision
 ]
 
@@ -54,6 +68,7 @@ BVCArchitectPlotMap >> addBeacon: beaconId at: cell in: areaId [
 		install: beaconId
 		at: anchor
 		in: area.
+	self reconcileClaims.
 	^ self accepted
 ]
 
@@ -97,6 +112,29 @@ BVCArchitectPlotMap >> assessmentAt: anchor owner: ownerId vertical: vertical [
 		checkProtection: decision
 		at: anchor
 		for: ownerId
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> begin: proposal at: cell [
+	self requireString: proposal identifier.
+	(self statusOf: proposal identifier) = #unknownProposal
+		ifFalse: [ ^ #duplicateProposal ].
+	^ self revise: proposal cells: {grid plotAnchorFor: cell}
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> canStage: decision at: anchor [
+	reviewing ifNil: [ ^ decision isAllowed ].
+	(decision isAllowed or: [ decision reason = #conditional ])
+		ifFalse: [ ^ false ].
+	decision interests
+		keysAndValuesDo: [ :key :entry |
+			reviewing
+				at: {anchor.
+						areas at: key first.
+						key last}
+				put: entry last ].
+	^ true
 ]
 
 { #category : 'private' }
@@ -234,6 +272,51 @@ BVCArchitectPlotMap >> consumeHoldingIn: nearby at: seconds into: affected [
 								#reserve} ] ]
 ]
 
+{ #category : 'private' }
+BVCArchitectPlotMap >> coverage [
+	^ reviewing
+]
+
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> expireProposals [
+	| seconds |
+	proposals ifNil: [ ^ self ].
+	seconds := self now.
+	proposals values asArray
+		do: [ :p |
+			(p isPending and: [ seconds >= p deadline ])
+				ifTrue: [ self finish: p as: #expired ] ]
+]
+
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> extend: requestId with: cell by: player [
+	| proposal |
+	proposal := self proposalAt: requestId.
+	proposal ifNil: [ ^ self statusOf: requestId ].
+	player = proposal applicant ifFalse: [ ^ #notApplicant ].
+	proposal isPending ifTrue: [ ^ #frozen ].
+	^ self
+		revise: proposal
+		cells: (proposal anchors copyWith: (grid plotAnchorFor: cell))
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> finish: proposal as: state [
+	| players |
+	proposals removeKey: proposal identifier.
+	closed ifNil: [ closed := Dictionary new ].
+	closed at: proposal identifier put: state.
+	players := proposal isPending
+			ifTrue: [ proposal stakeholders ]
+			ifFalse: [ Set new ].
+	players add: proposal applicant.
+	self
+		notify: proposal
+		state: state
+		recipients: players.
+	^ state
+]
+
 { #category : 'beacons' }
 BVCArchitectPlotMap >> found: areaId named: aName owner: ownerId beacon: beaconId at: cell [
 	| anchor area decision |
@@ -249,7 +332,7 @@ BVCArchitectPlotMap >> found: areaId named: aName owner: ownerId beacon: beaconI
 			assessmentAt: anchor
 			owner: ownerId
 			vertical: false.
-	decision isAllowed ifFalse: [ ^ decision ].
+	(self canStage: decision at: anchor) ifFalse: [ ^ decision ].
 	area := BVCArchitectPlottedArea new
 			identifier: areaId
 			named: aName
@@ -261,6 +344,7 @@ BVCArchitectPlotMap >> found: areaId named: aName owner: ownerId beacon: beaconI
 		in: area.
 	areas at: areaId copy put: area.
 	byPlot at: anchor put: area.
+	self reconcileClaims.
 	^ decision
 ]
 
@@ -305,6 +389,15 @@ BVCArchitectPlotMap >> initializeOn: aGrid [
 BVCArchitectPlotMap >> install: beaconId at: anchor in: area [
 	area install: beaconId at: anchor.
 	byBeacon at: beaconId copy put: area
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> installPlots: plotsIndex areas: areaIndex beacons: beaconIndex [
+	"The owning writer publishes a successfully revalidated review without interleaving edits."
+
+	plotsIndex publishTo: byPlot.
+	areaIndex publishTo: areas.
+	beaconIndex publishTo: byBeacon
 ]
 
 { #category : 'private' }
@@ -360,6 +453,17 @@ BVCArchitectPlotMap >> lateralTo: anchor do: aBlock [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotMap >> notify: proposal state: state recipients: players [
+	notices ifNil: [ notices := OrderedCollection new ].
+	players
+		do: [ :player |
+			notices
+				add: {proposal identifier.
+						state.
+						player copy} ]
+]
+
+{ #category : 'private' }
 BVCArchitectPlotMap >> now [
 	^ clock ifNil: [ DateAndTime now asSeconds ] ifNotNil: [ clock value ]
 ]
@@ -372,6 +476,18 @@ BVCArchitectPlotMap >> plotsIn: areaId [
 		connectedTo: area beaconPlot
 		in: area
 		excluding: nil
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> prepareReviewAt: seconds [
+	clock := [ seconds ].
+	reviewing := Dictionary new.
+	byPlot := BVCArchitectPlotReviewIndex new on: byPlot.
+	areas := BVCArchitectPlotReviewIndex new on: areas.
+	byBeacon := BVCArchitectPlotReviewIndex new on: byBeacon.
+	proposals := nil.
+	closed := nil.
+	notices := nil
 ]
 
 { #category : 'checking' }
@@ -388,10 +504,68 @@ BVCArchitectPlotMap >> previewRemoval: cell from: areaId [
 		from: (areas at: areaId ifAbsent: [ ^ self reject: #unknownArea ])
 ]
 
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> proposalAt: requestId [
+	self expireProposals.
+	^ proposals ifNotNil: [ proposals at: requestId ifAbsent: [ nil ] ]
+]
+
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> propose: cell found: areaId named: aName beacon: beaconId as: requestId by: player [
+	^ self
+		begin: (BVCArchitectPlotProposal new
+				id: requestId
+				applicant: player
+				area: areaId
+				target: nil
+				named: aName
+				beacon: beaconId)
+		at: cell
+]
+
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> propose: cell to: areaId as: requestId by: player [
+	| area |
+	area := areas at: areaId ifAbsent: [ ^ #unknownArea ].
+	area owner = player ifFalse: [ ^ #notOwner ].
+	^ self
+		begin: (BVCArchitectPlotProposal new
+				id: requestId
+				applicant: player
+				area: areaId
+				target: area
+				named: area name
+				beacon: nil)
+		at: cell
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> publishInto: live [
+	live
+		installPlots: byPlot
+		areas: areas
+		beacons: byBeacon
+]
+
 { #category : 'private' }
 BVCArchitectPlotMap >> radialTo: anchor do: aBlock [
 	(grid plotBelow: anchor) ifNotNil: [ :below | aBlock value: below ].
 	grid plotsAbove: anchor do: aBlock
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> reconcileClaims [
+	"Retire whole applications immediately when any proposed plot is taken or the target area disappears."
+
+	proposals ifNil: [ ^ self ].
+	self expireProposals.
+	proposals values asArray
+		do: [ :p |
+			((p anchors anySatisfy: [ :a | byPlot includesKey: a ])
+				or: [ p target
+						ifNil: [ (areas includesKey: p areaId) or: [ byBeacon includesKey: p beacon ] ]
+						ifNotNil: [ :original | (areas at: p areaId ifAbsent: [ nil ]) ~~ original ] ])
+				ifTrue: [ self finish: p as: #stale ] ]
 ]
 
 { #category : 'permissions' }
@@ -433,6 +607,7 @@ BVCArchitectPlotMap >> removeBeacon: beaconId [
 			areas removeKey: area identifier ].
 	area uninstall: beaconId.
 	byBeacon removeKey: beaconId.
+	self reconcileClaims.
 	^ self accepted
 ]
 
@@ -450,6 +625,75 @@ BVCArchitectPlotMap >> reservationWidthAt: cell [
 	holding := self holdingAt: cell.
 	width := self rings widthFor: holding stars: (self starsFor: area owner).
 	^ area remainingWidth: width at: self now
+]
+
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> respond: response to: requestId by: player [
+	| proposal review result seconds |
+	proposal := self proposalAt: requestId.
+	proposal ifNil: [ ^ self statusOf: requestId ].
+	proposal isPending ifFalse: [ ^ #notSubmitted ].
+	(#(approve refuse) identityIncludes: response) ifFalse: [ ^ #invalidResponse ].
+	(proposal unanswered includes: player) ifFalse: [ ^ #notAwaited ].
+	seconds := self now.
+	seconds >= proposal deadline ifTrue: [ ^ self finish: proposal as: #expired ].
+	response = #refuse ifTrue: [ ^ self finish: proposal as: #refused ].
+	review := self reviewAt: seconds.
+	result := review review: proposal cells: proposal anchors.
+	result = #valid ifFalse: [ ^ self finish: proposal as: result ].
+	(proposal matches: review coverage)
+		ifFalse: [ ^ self finish: proposal as: #stale ].
+	proposal approve: player.
+	proposal unanswered isEmpty ifFalse: [ ^ #pending ].
+	^ self accept: proposal review: review
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> review: proposal cells: cells [
+	"Replay through the normal founding and addition rules. Retry disconnected cells after a draft bridge is removed if another route remains."
+
+	| remaining result deferred |
+	remaining := cells asOrderedCollection copy.
+	proposal target
+		ifNil: [ result := self
+					found: proposal areaId
+					named: proposal name
+					owner: proposal applicant
+					beacon: proposal beacon
+					at: remaining removeFirst.
+			(result isAllowed or: [ result reason = #conditional ])
+				ifFalse: [ ^ result reason ] ]
+		ifNotNil: [ :original | (areas at: proposal areaId ifAbsent: [ nil ]) == original ifFalse: [ ^ #stale ] ].
+	[ remaining isEmpty ]
+		whileFalse: [ deferred := OrderedCollection new.
+			remaining
+				do: [ :cell |
+					result := self add: cell to: proposal areaId.
+					(result isAllowed or: [ result reason = #conditional ])
+						ifFalse: [ result reason = #disconnected ifFalse: [ ^ result reason ].
+							deferred add: cell ] ].
+			deferred size = remaining size ifTrue: [ ^ #disconnected ].
+			remaining := deferred ].
+	^ #valid
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> reviewAt: seconds [
+	"Only the indexes change during additions. Never install a beacon on a shared area in this review."
+
+	^ self shallowCopy prepareReviewAt: seconds
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> revise: proposal cells: cells [
+	| review result |
+	review := self reviewAt: self now.
+	result := review review: proposal cells: cells.
+	result = #valid ifFalse: [ ^ result ].
+	proposal geometry: cells coverage: review coverage.
+	proposals ifNil: [ proposals := Dictionary new ].
+	proposals at: proposal identifier put: proposal.
+	^ #draft
 ]
 
 { #category : 'private' }
@@ -509,6 +753,15 @@ BVCArchitectPlotMap >> starsFor: ownerId [
 		ifNotNil: [ stewardship at: ownerId ifAbsent: [ 3 ] ]
 ]
 
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> statusOf: requestId [
+	(self proposalAt: requestId)
+		ifNotNil: [ :p | ^ p isPending ifTrue: [ #pending ] ifFalse: [ #draft ] ].
+	^ closed
+		ifNil: [ #unknownProposal ]
+		ifNotNil: [ closed at: requestId ifAbsent: [ #unknownProposal ] ]
+]
+
 { #category : 'permissions' }
 BVCArchitectPlotMap >> stewardshipFor: ownerId stars: stars [
 	"Resolved input only. New and unavailable evidence use the neutral tier."
@@ -520,4 +773,53 @@ BVCArchitectPlotMap >> stewardshipFor: ownerId stars: stars [
 	stewardship
 		at: ownerId copy
 		put: (stars = #new ifTrue: [ 3 ] ifFalse: [ stars ])
+]
+
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> submit: requestId by: player [
+	| proposal review result seconds |
+	proposal := self proposalAt: requestId.
+	proposal ifNil: [ ^ self statusOf: requestId ].
+	player = proposal applicant ifFalse: [ ^ #notApplicant ].
+	proposal isPending ifTrue: [ ^ #pending ].
+	seconds := self now.
+	review := self reviewAt: seconds.
+	result := review review: proposal cells: proposal anchors.
+	result = #valid ifFalse: [ ^ self finish: proposal as: result ].
+	proposal geometry: proposal anchors coverage: review coverage.
+	proposal submittedAt: seconds.
+	proposal stakeholders isEmpty
+		ifTrue: [ ^ self accept: proposal review: review ].
+	self
+		notify: proposal
+		state: #pending
+		recipients: proposal stakeholders.
+	^ #pending
+]
+
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> takeProposalNotices [
+	"One event per recipient per transition. Delivery belongs to the writer."
+
+	| events |
+	self expireProposals.
+	events := notices ifNil: [ #() ] ifNotNil: [ notices asArray ].
+	notices := nil.
+	^ events
+]
+
+{ #category : 'proposals' }
+BVCArchitectPlotMap >> withdraw: cell from: requestId by: player [
+	| proposal anchor cells |
+	proposal := self proposalAt: requestId.
+	proposal ifNil: [ ^ self statusOf: requestId ].
+	player = proposal applicant ifFalse: [ ^ #notApplicant ].
+	anchor := grid plotAnchorFor: cell.
+	cells := proposal anchors.
+	(cells includes: anchor) ifFalse: [ ^ #notMember ].
+	(proposal isPending or: [ cells size = 1 ])
+		ifTrue: [ ^ self finish: proposal as: #withdrawn ].
+	(proposal target isNil and: [ cells first = anchor ])
+		ifTrue: [ ^ #beaconPresent ].
+	^ self revise: proposal cells: (cells copyWithout: anchor)
 ]

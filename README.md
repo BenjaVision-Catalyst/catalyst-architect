@@ -121,3 +121,44 @@ Use `recordBuildActivityAt:by:authorizedBy:` with a trusted two-argument
 block checking the actor and area for build access. The default clock uses
 real seconds. Tests inject a seconds block through `on:clock:`.
 Run `BVCArchitectPlotProtectionTest suite run` in GT.
+
+## Conditional proposals
+
+Use a fresh request ID and the authenticated player on the serialized writer.
+Start with `propose:to:as:by:` for an existing area owned by the player or
+`propose:found:named:beacon:as:by:` for a new area. The latter takes the
+beacon cell first. The beacon and area remain provisional until acceptance.
+
+```smalltalk
+map propose: firstCell to: 'farm' as: 'survey-1' by: 'Jupiter'.
+map extend: 'survey-1' with: nextCell by: 'Jupiter'.
+map submit: 'survey-1' by: 'Jupiter'.
+```
+
+Check each returned symbol before proceeding. Valid draft changes return
+`#draft`. Use `withdraw:from:by:` to remove a cell. Keep the founding cell
+until last. Removing the last cell abandons the draft. Once submitted,
+removing any member withdraws the frozen request. Use a fresh ID to revise it.
+
+Submission returns `#approved` immediately if no votes are required, or
+`#pending` while awaiting consent. Inspect `proposalAt:` for anchors, named
+interests, applicant, deadline and unanswered owners. Use
+`map respond: #approve to: 'survey-1' by: 'Ada'` or respond with `#refuse`.
+Use the same standing permission API for future applications. A vote alone
+does not change standing rules.
+
+Each review reads current membership and stages additions in private indexes.
+Publication requires the original target and affected area identities, valid
+geometry and consent. A new interest or newly required vote invalidates the
+request. A conflicting permanent claim retires the entire losing proposal.
+Use `statusOf:` for the final outcome. Closed IDs cannot be reused.
+
+Expiry runs on proposal access and via `expireProposals` at or after seven
+days from submission. The host can call it when idle. Drain
+`takeProposalNotices` on the writer for ordered events of the form
+`{requestId. state. recipient}`. Resolve pending details before delivery.
+These events, terminal IDs and active proposals are in memory. Durable
+delivery, retention and scheduling belong to host integration.
+
+Run `BVCArchitectPlotProposalTest suite run` and
+`BVCArchitectPlotProtectionTest suite run` in GT.
