@@ -55,6 +55,37 @@ same symbols as `neighbourOf:across:`. The core has no side or lower plot.
 Iterate all upper contacts, since the first six plots on FirstPlanet each
 touch sixteen in the second band. Check fixtures using their full geometry.
 
-Run `BVCArchitectPlanetGridTest suite run` in GT. Plot mapping has been
-checked on GT only. It derives geometry without allocating land or
-assigning player rights.
+Run `BVCArchitectPlanetGridTest suite run` in GT for the geometry checks.
+
+## Plotted areas
+
+Use one `BVCArchitectPlotMap on: grid` per world. Supply nonempty string
+IDs and a construction cell anywhere in the intended plot.
+
+```smalltalk
+map := BVCArchitectPlotMap on: grid.
+map found: 'farm' named: 'Riverside Farm' owner: 'Jupiter' beacon: 'first' at: cell.
+decision := map previewAddition: nextCell to: 'farm'.
+decision isAllowed ifTrue: [ map add: nextCell to: 'farm' ].
+```
+
+`areaAt:` and `areaForBeacon:` return the named area or nil. `plotsIn:`
+takes an area ID and returns its connected anchors. To move a beacon,
+use `addBeacon:at:in:` before `removeBeacon:`. Removing the last beacon
+releases that area's plots. Move a beacon off a plot before removing the plot.
+
+`previewRemoval:from:` and `remove:from:` check connectivity within the
+named area through lateral and radial face contacts. Both additions and
+removals recheck the current map when applied. Inspect the returned
+decision's `reason`, `compactness`, `warns` and `isRestricted`. A removal
+reports the lowest surviving affected score, or nil if none remains.
+
+`holdingAt:` and `compactnessAt:` follow one owner's lateral neighbours
+across area boundaries on one layer. The span uses the shortest unfolded
+surface distances between plot corners. Scores at or below 50% warn.
+A horizontal addition below 45% must improve every holding it joins.
+Radial additions to the same area are exempt.
+
+Run `BVCArchitectPlotMapTest suite run` in GT. The map is in memory.
+The caller is responsible for serialising changes and checking permission.
+No world objects are placed or removed by these operations.
