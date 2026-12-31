@@ -92,6 +92,41 @@ BVCArchitectPlotMapTest >> testAllSeamsPreserveAFlatSquare [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotMapTest >> testBeaconPermissions [
+    | area change cell |
+    self foundAt:(self x:0 y:0).
+    cell := self x:1 y:0.
+    area := map areaForBeacon:'first'.
+    change := [:action :player :value |
+        map setPermission:action for:player to:value in:'farm' by:'Jupiter'].
+    area permissionActions do:[:a|
+        self assert:(area permissionFor:'Ada' action:a) equals:((#(connect reserve) includes:a) ifTrue:[#ask] ifFalse:[#deny]).
+        self assert:(area permissionFor:'Jupiter' action:a) equals:#allow].
+    self deny:(change value:#manage value:nil value:#allow) isAllowed.
+    self deny:(change value:#mine value:'Ada' value:#ask) isAllowed.
+    self deny:(change value:#build value:'Jupiter' value:#deny) isAllowed.
+    self assert:(change value:#build value:nil value:#allow) isAllowed.
+    self assert:(change value:#build value:'Ada' value:#deny) isAllowed.
+    self assert:(area permissionFor:'Ada' action:#build) equals:#deny.
+    self assert:(area permissionFor:'Grace' action:#build) equals:#allow.
+    self assert:(change value:#build value:'Ada' value:#inherit) isAllowed.
+    self assert:(area permissionFor:'Ada' action:#build) equals:#allow.
+    self assert:(area permissionFor:'Ada' action:#fixtures) equals:#deny.
+    self assert:(change value:#connect value:nil value:#deny) isAllowed.
+    self assert:(change value:#connect value:'Ada' value:#ask) isAllowed.
+    self assert:(area permissionFor:'Ada' action:#connect) equals:#ask.
+    self assert:(area permissionFor:'Grace' action:#connect) equals:#deny.
+    self assert:(change value:#manage value:'Ada' value:#allow) isAllowed.
+    self deny:(map setPermission:#build for:'Grace' to:#allow in:'farm' by:'Ada') isAllowed.
+    self assert:(area displayColour:123 by:'Ada').
+    self assert:(map surveyEdit:cell standing:cell by:'Ada' adding:true area:'farm' request:'add') equals:#allowed.
+    self assert:(area owner) equals:'Jupiter'.
+    self assert:(change value:#manage value:'Ada' value:#inherit) isAllowed.
+    self deny:(area displayColour:456 by:'Ada').
+    self deny:(map surveyTarget:cell standing:cell by:'Ada' adding:false) second isAllowed
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotMapTest >> testBeaconRelocationAndRelease [
 	| a b area |
 	a := self x: 0 y: 0.

@@ -27,6 +27,11 @@ BVCArchitectPlottedArea >> beaconPlot [
 	^ beacons values anyOne
 ]
 
+{ #category : 'plotting' }
+BVCArchitectPlottedArea >> canManage: actor [
+    ^ (self permissionFor: actor action: #manage) == #allow
+]
+
 { #category : 'private' }
 BVCArchitectPlottedArea >> checkIndexes: byPlot beacons: byBeacon [
 	(beacons notEmpty and: [ lastActivity isNumber ])
@@ -38,8 +43,7 @@ BVCArchitectPlottedArea >> checkIndexes: byPlot beacons: byBeacon [
 	permissions
 		ifNotNil: [ permissions
 				keysAndValuesDo: [ :key :rule |
-					((#(connect reserve) identityIncludes: key first)
-						and: [ #(allow deny) identityIncludes: rule ])
+					(rule ~~ #inherit and: [ self validPermission: key first for: key second to: rule ])
 						ifFalse: [ self error: 'Invalid standing permission' ] ] ]
 ]
 
@@ -51,10 +55,16 @@ BVCArchitectPlottedArea >> displayColour [
 
 { #category : 'plotting' }
 BVCArchitectPlottedArea >> displayColour: rgb by: actor [
-    actor = owner ifFalse: [ ^ false ].
+    (self canManage: actor) ifFalse: [ ^ false ].
     (rgb isInteger and: [rgb between: 0 and: 16rFFFFFF]) ifFalse: [ ^ false ].
     displayColour := rgb.
     ^ true
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlottedArea >> explicitPermissionFor: player action: action [
+    permissions ifNil: [ ^ #inherit ].
+    ^ permissions at: {action. player} ifAbsent: [ #inherit ]
 ]
 
 { #category : 'accessing' }
@@ -90,16 +100,28 @@ BVCArchitectPlottedArea >> owner [
 	^ owner copy
 ]
 
-{ #category : 'accessing' }
+{ #category : 'plotting' }
+BVCArchitectPlottedArea >> permissionActions [
+    ^ #(connect reserve build fixtures mine manage)
+]
+
+{ #category : 'plotting' }
 BVCArchitectPlottedArea >> permissionFor: player action: action [
-	(#(connect reserve) includes: action)
-		ifFalse: [ self error: 'Unknown plotting permission' ].
-	player = owner ifTrue: [ ^ #allow ].
-	permissions ifNil: [ ^ #ask ].
-	^ permissions
-		at: {action.
-				player}
-		ifAbsent: [ #ask ]
+    | value |
+    (self permissionActions identityIncludes: action) ifFalse: [ self error: 'Unknown plotting permission' ].
+    player = owner ifTrue: [ ^ #allow ].
+    value := self explicitPermissionFor: player action: action.
+    value == #inherit ifFalse: [ ^ value ].
+    player ifNotNil: [ ^ self permissionFor: nil action: action ].
+    ^ (#(connect reserve) identityIncludes: action) ifTrue: [#ask] ifFalse: [#deny]
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlottedArea >> permissionPlayers [
+    | players |
+    players := Set new.
+    permissions ifNotNil: [ permissions keysDo: [:key | key second ifNotNil: [players add:key second]] ].
+    ^ players asArray
 ]
 
 { #category : 'private' }
@@ -119,15 +141,15 @@ BVCArchitectPlottedArea >> restorePermissionIndex [
 	permissions ifNotNil: [ permissions rehash ]
 ]
 
-{ #category : 'private' }
+{ #category : 'plotting' }
 BVCArchitectPlottedArea >> set: action for: player to: rule [
-	| key |
-	key := {action.
-			player copy}.
-	permissions ifNil: [ permissions := Dictionary new ].
-	rule = #ask
-		ifTrue: [ permissions removeKey: key ifAbsent: [  ] ]
-		ifFalse: [ permissions at: key put: rule ]
+    | key |
+    (self validPermission: action for: player to: rule) ifFalse:[self error:'Invalid standing permission'].
+    key := {action. player ifNotNil:[player copy]}.
+    permissions ifNil: [ permissions := Dictionary new ].
+    rule == #inherit
+        ifTrue: [ permissions removeKey: key ifAbsent: [] ]
+        ifFalse: [ permissions at: key put: rule ]
 ]
 
 { #category : 'private' }
@@ -138,4 +160,13 @@ BVCArchitectPlottedArea >> shiftActivityBy: seconds [
 { #category : 'private' }
 BVCArchitectPlottedArea >> uninstall: beaconId [
 	beacons removeKey: beaconId
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlottedArea >> validPermission: action for: player to: rule [
+    (self permissionActions identityIncludes: action) ifFalse: [ ^ false ].
+    player ifNil: [action = #manage ifTrue: [ ^ false ]]
+        ifNotNil: [(player isString and: [player trimBoth notEmpty and: [player ~= owner]]) ifFalse: [ ^ false ]].
+    ^ (#(allow deny inherit) identityIncludes: rule) or: [
+        rule == #ask and: [#(connect reserve) identityIncludes: action]]
 ]

@@ -122,7 +122,7 @@ BVCArchitectPlotMap >> answerNotice: identifier state: state response: response 
     result := self respond: decision to: identifier by: actor.
     ((#('allow' 'deny') includes: response) and: [#(pending approved refused) includes: result]) ifTrue: [
         rules do: [:entry |
-            self setPermission: entry fifth for: proposal applicant
+            self setPermission: entry fifth for: (proposal target ifNil:[proposal applicant] ifNotNil:[:area|area owner])
                 to: (decision = #approve ifTrue: [#allow] ifFalse: [#deny])
                 in: entry second by: actor]].
     ^ result
@@ -430,7 +430,7 @@ BVCArchitectPlotMap >> detailsFor: event [
 	| p |
 	event second = #pending ifFalse: [ ^ nil ].
 	p := proposals at: event first.
-	^ {p applicant.
+	^ {p target ifNil:[p applicant] ifNotNil:[:area|area owner].
 		p areaId.
 		p name.
 		p anchors.
@@ -743,7 +743,7 @@ BVCArchitectPlotMap >> propose: cell found: areaId named: aName beacon: beaconId
 BVCArchitectPlotMap >> propose: cell to: areaId as: requestId by: player [
 	| area |
 	area := areas at: areaId ifAbsent: [ ^ #unknownArea ].
-	area owner = player ifFalse: [ ^ #notOwner ].
+	(area canManage: player) ifFalse: [ ^ #notOwner ].
 	^ self
 		begin: (BVCArchitectPlotProposal new
 				id: requestId
@@ -966,7 +966,8 @@ BVCArchitectPlotMap >> review: proposal cells: cells [
 					at: remaining removeFirst.
 			(result isAllowed or: [ result reason = #conditional ])
 				ifFalse: [ ^ result reason ] ]
-		ifNotNil: [ :original | (areas at: proposal areaId ifAbsent: [ nil ]) == original ifFalse: [ ^ #stale ] ].
+		ifNotNil: [ :original | (areas at: proposal areaId ifAbsent: [ nil ]) == original ifFalse: [ ^ #stale ].
+            (original canManage:proposal applicant) ifFalse:[ ^ #denied ] ].
 	[ remaining isEmpty ]
 		whileFalse: [ deferred := OrderedCollection new.
 			remaining
@@ -1033,20 +1034,17 @@ BVCArchitectPlotMap >> scoreAfterRemoving: anchor owner: ownerId [
 	^ lowest
 ]
 
-{ #category : 'permissions' }
+{ #category : 'plotting' }
 BVCArchitectPlotMap >> setPermission: action for: player to: rule in: areaId by: actor [
-	| area |
-	area := areas at: areaId ifAbsent: [ ^ self reject: #unknownArea ].
-	area owner = actor ifFalse: [ ^ self reject: #notOwner ].
-	self requireString: player.
-	((#(connect reserve) identityIncludes: action)
-		and: [ #(ask allow deny) identityIncludes: rule ])
-		ifFalse: [ ^ self reject: #invalidPermission ].
-	area
-		set: action
-		for: player
-		to: rule.
-	^ self accepted
+    | area |
+    area := areas at: areaId ifAbsent: [ ^ self reject: #unknownArea ].
+    area owner = actor ifFalse: [ ^ self reject: #notOwner ].
+    (area validPermission: action for: player to: rule) ifFalse: [ ^ self reject: #invalidPermission ].
+    area set: action for: player to: rule.
+    (action == #manage and: [(area canManage:player) not and:[proposals notNil]]) ifTrue:[
+        proposals values asArray do:[:p|
+            (p target == area and:[p applicant = player]) ifTrue:[self finish:p as:#denied]]].
+    ^ self accepted
 ]
 
 { #category : 'private' }
@@ -1147,7 +1145,7 @@ BVCArchitectPlotMap >> surveyEdit: cell standing: foot by: actor adding: adding 
     self expireProposals.
     selection := self surveySelection: cell standing: foot by: actor adding: adding.
     area := selection first.
-    (area notNil and: [area identifier = identifier and: [area owner = actor]]) ifFalse: [ ^ #stale ].
+    (area notNil and: [area identifier = identifier and: [area canManage: actor]]) ifFalse: [ ^ #stale ].
     decision := selection second.
     application := self surveyApplicationFor: actor area: area.
     anchor := grid plotAnchorFor: cell.
@@ -1195,13 +1193,13 @@ BVCArchitectPlotMap >> surveyTarget: cell standing: foot by: actor adding: addin
     area := byPlot at: anchor ifAbsent: [nil].
     area ifNotNil: [
         adding ifTrue: [ ^ {area. self reject: #occupied} ].
-        area owner = actor ifFalse: [ ^ {area. self reject: #denied} ].
+        (area canManage: actor) ifFalse: [ ^ {area. self reject: #denied} ].
         ^ {area. self checkRemoval: anchor from: area} ].
     adding ifFalse: [ ^ {nil. self reject: #notMember} ].
     choices := Set new.
     visit := [:adjacent |
         byPlot at: adjacent ifPresent: [:each |
-            each owner = actor ifTrue: [choices add: each]]].
+            (each canManage: actor) ifTrue: [choices add: each]]].
     self radialTo: anchor do: visit.
     self lateralTo: anchor do: visit.
     choices isEmpty ifTrue: [ ^ {nil. self reject: #disconnected} ].

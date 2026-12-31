@@ -343,6 +343,29 @@ BVCArchitectPlotProposalTest >> testFrozenGeometryAndLateReplies [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotProposalTest >> testManagedApplicationAndRevocation [
+    | target foot edit |
+    self found:'Ada' x:0 y:0.
+    self found:'Grace' x:2 y:0.
+    target:=self x:1 y:0.
+    foot:=self x:2 y:0.
+    edit:=[:id|map surveyEdit:target standing:foot by:'Builder' adding:true area:'Grace' request:id].
+    self assert:(map setPermission:#manage for:'Builder' to:#allow in:'Grace' by:'Grace') isAllowed.
+    self assert:(edit value:'first') equals:#pending.
+    self assert:(map setPermission:#manage for:'Builder' to:#deny in:'Grace' by:'Grace') isAllowed.
+    self assert:(map respond:#approve to:'first' by:'Ada') equals:#denied.
+    self assert:(map areaAt:target) isNil.
+    self assert:(map setPermission:#manage for:'Builder' to:#allow in:'Grace' by:'Grace') isAllowed.
+    self assert:(edit value:'next') equals:#pending.
+    self assert:(map detailsFor:(map queuedFor:'Ada' limit:1) first) isNil.
+    map acknowledge:(map queuedFor:'Ada' limit:1) first for:'Ada'.
+    self assert:(map detailsFor:(map queuedFor:'Ada' limit:1) first) first equals:'Grace'.
+    self assert:(map answerNotice:'next' state:'pending' response:'allow' by:'Ada') equals:#approved.
+    self assert:((map areaNamedById:'Ada') permissionFor:'Grace' action:#connect) equals:#allow.
+    self assert:((map areaNamedById:'Ada') permissionFor:'Builder' action:#connect) equals:#ask
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotProposalTest >> testNewInterestInvalidatesSubmittedGeometry [
 	self
 		found: 'Ada'

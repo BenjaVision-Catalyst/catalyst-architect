@@ -255,6 +255,29 @@ BVCArchitectPlotRecoveryTest >> testDowntimeExpiresOnce [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotRecoveryTest >> testEveryoneAndPersonalRulesSurviveRestart [
+    store write:[:m|
+        m found:'a' named:'Home' owner:'Ada' beacon:'one' at:(self cell:0).
+        m addBeacon:'two' at:(self cell:0) in:'a'.
+        m setPermission:#connect for:nil to:#allow in:'a' by:'Ada'.
+        m setPermission:#connect for:'Grace' to:#ask in:'a' by:'Ada'.
+        m setPermission:#manage for:'Grace' to:#allow in:'a' by:'Ada'.
+        m setPermission:#mine for:'Grace' to:#deny in:'a' by:'Ada'].
+    self restart.
+    store read:[:m| | area |
+        area:=m areaForBeacon:'two'.
+        self assert:area == (m areaForBeacon:'one').
+        self assert:(area permissionFor:'Other' action:#connect) equals:#allow.
+        self assert:(area permissionFor:'Grace' action:#connect) equals:#ask.
+        self assert:(area explicitPermissionFor:'Grace' action:#mine) equals:#deny.
+        self assert:(area canManage:'Grace').
+        self assert:area permissionPlayers equals:#('Grace')].
+    store write:[:m|m setPermission:#connect for:'Grace' to:#inherit in:'a' by:'Ada'].
+    self restart.
+    store read:[:m| self assert:((m areaForBeacon:'one') permissionFor:'Grace' action:#connect) equals:#allow]
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotRecoveryTest >> testExpiryOnActiveOwnerTurn [
 	self connect: 1 as: 'Ada'.
 	self pending.
