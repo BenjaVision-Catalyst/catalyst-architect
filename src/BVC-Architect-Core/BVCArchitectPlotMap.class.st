@@ -238,6 +238,11 @@ BVCArchitectPlotMap >> canStage: decision at: anchor [
 	^ true
 ]
 
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> cellAtCentimetres: coordinates [
+	^ grid addressAtX: coordinates first / 100.0 y: coordinates second / 100.0 z: coordinates third / 100.0
+]
+
 { #category : 'private' }
 BVCArchitectPlotMap >> checkAddition: anchor to: area [
 	(byPlot includesKey: anchor) ifTrue: [ ^ self reject: #occupied ].
@@ -282,6 +287,18 @@ BVCArchitectPlotMap >> checkApplications [
 													p isPending and: [ p unanswered includes: player ] ]
 												ifFalse: [ (closed at: event first) = event second ] ] ])
 								ifFalse: [ self error: 'Invalid plot notice' ] ] ] ]
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> checkBeaconDevices: devices [
+	"Verify each beacon ID against its owner and body-local position in centimetres."
+	byBeacon size = devices size ifFalse: [self error: 'Unmatched physical beacons'].
+	byBeacon keysAndValuesDo: [:id :area |
+		| device cell |
+		device := devices at: id.
+		device first = area owner ifFalse: [self error: 'Beacon owner mismatch'].
+		cell := self cellAtCentimetres: device second.
+		(area hasBeacon: id at: (grid plotAnchorFor: cell)) ifFalse: [self error: 'Beacon position mismatch'] ]
 ]
 
 { #category : 'private' }
@@ -353,47 +370,6 @@ BVCArchitectPlotMap >> checkRemoval: anchor from: area [
 	^ BVCArchitectPlotDecision new
 		reason: #allowed
 		score: (self scoreAfterRemoving: anchor owner: area owner)
-]
-
-{ #category : 'private' }
-BVCArchitectPlotMap >> checkReplayBudget [
-	"A bridge edit can defer each subsequent cell. Bound attempts and weight successful additions by the largest possible affected holding."
-
-	| attempts work |
-	proposals ifNil: [ ^ self ].
-	attempts := work := 0.
-	proposals
-		valuesDo: [ :p |
-			p isPending
-				ifTrue: [ | n |
-					n := p anchors size.
-					attempts := attempts + (n * (n + 1) // 2).
-					work := work + (n * (byPlot size + n)).
-					(attempts > 256 or: [ work > 65536 ])
-						ifTrue: [ self error: 'Plot checkpoint exceeds GT proposal replay budget' ] ] ]
-]
-
-{ #category : 'private' }
-BVCArchitectPlotMap >> checkpointText [
-	"Group anchors by the same area, face and course. Store one U,V pair per plot, without repeating address objects."
-
-	| snapshot groups |
-	reviewing ifNotNil: [ self error: 'Cannot save a preview' ].
-	groups := Dictionary new.
-	byPlot
-		keysAndValuesDo: [ :a :area |
-			| coords |
-			coords := groups
-					at: {area.
-							a face.
-							a course}
-					ifAbsentPut: [ OrderedCollection new ].
-			coords
-				add: a u;
-				add: a v ].
-	snapshot := self shallowCopy.
-	snapshot prepareSnapshot: groups.
-	^ STON toString: snapshot
 ]
 
 { #category : 'private' }
@@ -714,7 +690,7 @@ BVCArchitectPlotMap >> now [
 { #category : 'plotting' }
 BVCArchitectPlotMap >> placeBeacon: id named: title by: actor atCentimetres: coordinates [
     | cell area |
-    cell := grid addressAtX: coordinates first / 100.0 y: coordinates second / 100.0 z: coordinates third / 100.0.
+    cell := self cellAtCentimetres: coordinates.
     area := self areaAt: cell.
     area ifNil: [ ^ self found: id named: title owner: actor beacon: id at: cell ].
     area owner = actor ifFalse: [ ^ self reject: #denied ].
@@ -741,14 +717,6 @@ BVCArchitectPlotMap >> prepareReviewAt: seconds [
 	proposals := nil.
 	closed := nil.
 	notices := nil
-]
-
-{ #category : 'private' }
-BVCArchitectPlotMap >> prepareSnapshot: groups [
-	clock := nil.
-	byPlot := {#coordinatesV1.
-			groups associations
-				collect: [ :assoc | assoc key copyWith: assoc value asArray ]}
 ]
 
 { #category : 'checking' }

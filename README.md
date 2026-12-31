@@ -161,54 +161,21 @@ Closing the proposal replaces outstanding requests with outcome notices.
 Run `BVCArchitectPlotProposalTest suite run` and
 `BVCArchitectPlotProtectionTest suite run` in GT.
 
-## GT persistence and delivery
+## Plotting recovery and delivery
 
-`BVCArchitectPlotStore` wraps the map on the serialized editor writer.
-Use `create` only for a deliberately new world allocation. Use `recover`
-on reopen. Missing, incompatible or incorrectly scoped state fails closed.
-The editor device key `{worldOwner. device. #plotsV1}` identifies the
-world's plot checkpoint. Its record contains the format version, world key,
-plotting revision and trusted STON graph. Keep that graph private to the
-host. Never decode client-provided STON.
+Fabric owns the world transaction and holds the map in its shared editor
+record. Architect owns geometry, membership, permissions, applications,
+deadlines and outstanding notices. Its rules are independent of GT snapshot
+size and replay costs.
 
-Use `write:` with a block taking the map for a complete operation. The
-store stages changes in a detached graph and invokes the host checkpoint
-before sending notices. A failed checkpoint restores the prior record.
-`read:` supplies a detached view. The writer must check the authenticated
-actor. A plotting revision does not replace a FirstPlanet edit receipt.
+On recovery, check the grid, rebuild any deserialised indexes and validate
+membership, beacon correspondence and applications before reconciling
+pending requests. The server uses whole Unix seconds. Legacy GT version 1
+snapshots require a one-time conversion from the 1901 epoch.
 
-Recovery checks grid scope, connected membership, beacon indexes, votes
-and notices. It expires overdue requests before reviewing remaining pending
-applications. It preserves absolute deadlines, activity times and closed IDs.
-Rebind the clock and session receiver on each open.
+The notification identity within a world is `{requestId. state. recipient}`.
+An acknowledgement removes only that recipient's matching event. The
+transport can deliver outstanding events again after a reconnect.
 
-The default clock records whole Unix seconds on both GT and GemStone.
-Version 2 checkpoints use that epoch. Version 1 checkpoints written with
-GT's default clock convert activity times and absolute deadlines from
-1901 on read. The next write records version 2. Injected test clocks keep
-their own units across a round trip. Use the same clock convention to reopen.
-The GT reader allows composite keys only for these trusted snapshots and
-rebuilds their indexes after resolving object references.
-
-The delivery identity within a world is `{requestId. state. recipient}`.
-Deduplicate by this identity before acknowledging. Delivery is at least
-once. Acknowledging receipt has no effect on consent. An authenticated
-connection can acknowledge only its own delivered events. Reconnect
-retries unacknowledged events. The GT owner advances batches of up to 32
-per connection through `progress`. Use `retry` to retry outstanding events
-on existing connections.
-
-Run `BVCArchitectPlotRecoveryTest suite run` in the GT project with Users
-loaded. The store writes one complete plot graph per commit, grouping U,V
-pairs by area, face and course. Reopening reconstructs the canonical address
-index. Existing embedded graphs with address dictionaries remain readable.
-
-The initial GT storage budget is 512 KiB of UTF-8 snapshot text per world.
-For each pending proposal of n cells with P permanent plots, reserve
-n(n+1)/2 possible attempts for deferred cells and n(P+n) units for affected
-holdings. Totals across pending proposals must fit 256 attempts and 65,536
-holding units. These conservative bounds limit synchronous replay. They do
-not guarantee elapsed time. Check both budgets before publication and on
-recovery. An over-budget write fails with the prior record intact. Never
-discard votes or closed IDs to fit. Revisit the budgets and terminal ID
-retention before enabling a large world.
+Run `BVCArchitectPlotRecoveryTest suite run` for recovery of partial votes,
+expiry, permissions, drafts, changed interests and receipts.

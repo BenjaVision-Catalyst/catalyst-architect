@@ -67,6 +67,11 @@ BVCArchitectPlottedArea >> explicitPermissionFor: player action: action [
     ^ permissions at: {action. player} ifAbsent: [ #inherit ]
 ]
 
+{ #category : 'plotting' }
+BVCArchitectPlottedArea >> hasBeacon: beaconId at: anchor [
+	^ (beacons at: beaconId ifAbsent: [ ^ false ]) = anchor
+]
+
 { #category : 'accessing' }
 BVCArchitectPlottedArea >> hasBeaconAt: anchor [
 	^ beacons values includes: anchor
