@@ -45,6 +45,21 @@ BVCArchitectPlotProposal >> beacon [
 	^ beacon ifNotNil: [ beacon copy ]
 ]
 
+{ #category : 'private' }
+BVCArchitectPlotProposal >> checkOn: grid [
+	(anchors notEmpty and: [ anchors asSet size = anchors size ])
+		ifFalse: [ self error: 'Invalid proposal geometry' ].
+	anchors
+		do: [ :a | (grid plotAnchorFor: a) = a ifFalse: [ self error: 'Invalid proposal anchor' ] ].
+	(approvals difference: self stakeholders) isEmpty
+		ifFalse: [ self error: 'Invalid recorded consent' ].
+	self isPending
+		ifTrue: [ (deadline isNumber and: [ self unanswered notEmpty ])
+				ifFalse: [ self error: 'Invalid pending proposal' ] ]
+		ifFalse: [ approvals isEmpty
+				ifFalse: [ self error: 'Draft cannot have approvals' ] ]
+]
+
 { #category : 'accessing' }
 BVCArchitectPlotProposal >> deadline [
 	^ deadline

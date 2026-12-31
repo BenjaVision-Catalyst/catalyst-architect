@@ -26,6 +26,22 @@ BVCArchitectPlottedArea >> beaconPlot [
 	^ beacons values anyOne
 ]
 
+{ #category : 'private' }
+BVCArchitectPlottedArea >> checkIndexes: byPlot beacons: byBeacon [
+	(beacons notEmpty and: [ lastActivity isNumber ])
+		ifFalse: [ self error: 'Invalid beacon or activity record' ].
+	beacons
+		keysAndValuesDo: [ :id :anchor |
+			((byBeacon at: id) == self and: [ (byPlot at: anchor) == self ])
+				ifFalse: [ self error: 'Inconsistent plotted beacon' ] ].
+	permissions
+		ifNotNil: [ permissions
+				keysAndValuesDo: [ :key :rule |
+					((#(connect reserve) identityIncludes: key first)
+						and: [ #(allow deny) identityIncludes: rule ])
+						ifFalse: [ self error: 'Invalid standing permission' ] ] ]
+]
+
 { #category : 'accessing' }
 BVCArchitectPlottedArea >> hasBeaconAt: anchor [
 	^ beacons values includes: anchor

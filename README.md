@@ -153,12 +153,43 @@ geometry and consent. A new interest or newly required vote invalidates the
 request. A conflicting permanent claim retires the entire losing proposal.
 Use `statusOf:` for the final outcome. Closed IDs cannot be reused.
 
-Expiry runs on proposal access and via `expireProposals` at or after seven
-days from submission. The host can call it when idle. Drain
-`takeProposalNotices` on the writer for ordered events of the form
-`{requestId. state. recipient}`. Resolve pending details before delivery.
-These events, terminal IDs and active proposals are in memory. Durable
-delivery, retention and scheduling belong to host integration.
+Expiry runs at or after seven days from submission. The map checks on
+access and through `expireProposals`. Inspect `noticesFor:limit:` without
+consuming notices. A response supersedes the voter's pending notice.
+Closing the proposal replaces outstanding requests with outcome notices.
 
 Run `BVCArchitectPlotProposalTest suite run` and
 `BVCArchitectPlotProtectionTest suite run` in GT.
+
+## GT persistence and delivery
+
+`BVCArchitectPlotStore` wraps the map on the serialized editor writer.
+Use `create` only for a deliberately new world allocation. Use `recover`
+on reopen. Missing, incompatible or incorrectly scoped state fails closed.
+The existing device key `{worldOwner. device}` gains a third field
+`#plotsV1` for the separate plotting record. It contains the format version,
+world key, plotting revision and trusted STON graph. Keep that graph private
+to the host. Never decode client-provided STON.
+
+Use `write:` with a block taking the map for a complete operation. The
+store stages changes in a detached graph and invokes the host checkpoint
+before sending notices. A failed checkpoint restores the prior record.
+`read:` supplies a detached view. The writer must check the authenticated
+actor. A plotting revision does not replace a FirstPlanet edit receipt.
+
+Recovery checks grid scope, connected membership, beacon indexes, votes
+and notices. It expires overdue requests before reviewing remaining pending
+applications. It preserves absolute deadlines, activity times and closed IDs.
+Rebind the clock and session receiver on each open.
+
+The delivery identity within a world is `{requestId. state. recipient}`.
+Deduplicate by this identity before acknowledging. Delivery is at least
+once. Acknowledging receipt has no effect on consent. An authenticated
+connection can acknowledge only its own delivered events. Reconnect
+retries unacknowledged events. The GT owner advances batches of up to 32
+per connection through `progress`. Use `retry` to retry outstanding events
+on existing connections.
+
+Run `BVCArchitectPlotRecoveryTest suite run` in the GT project with Users
+loaded. The GT store currently snapshots the entire plot graph. Measure
+checkpoint costs and define retention before scaling to large worlds.

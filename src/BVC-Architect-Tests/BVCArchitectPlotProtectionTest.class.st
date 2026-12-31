@@ -384,7 +384,8 @@ BVCArchitectPlotProtectionTest >> testReservationOverlapUsesOneVotePerOwner [
 	self assert: (map submit: 'plan' by: 'Grace') equals: #pending.
 	self
 		assert: ((map proposalAt: 'plan') interests allSatisfy: [ :e | e fifth = #reserve ]).
-	self assert: map takeProposalNotices size equals: 2.
+	self assert: (map noticesFor: 'Ada' limit: 1) size equals: 1.
+	self assert: (map noticesFor: 'Jupiter' limit: 1) size equals: 1.
 	self
 		assert: (map
 				respond: #approve

@@ -50,6 +50,12 @@ BVCArchitectPlotProposalTest >> found: player x: x y: y [
 				at: (self x: x y: y)) isAllowed
 ]
 
+{ #category : 'helpers' }
+BVCArchitectPlotProposalTest >> notices [
+	^ #('Ada' 'Jupiter' 'Grace')
+		flatCollect: [ :player | map noticesFor: player limit: 64 ]
+]
+
 { #category : 'running' }
 BVCArchitectPlotProposalTest >> setUp [
 	super setUp.
@@ -273,9 +279,7 @@ BVCArchitectPlotProposalTest >> testExpiryFromSubmission [
 				by: 'Ada')
 		equals: #expired.
 	self assert: (map areaAt: (self x: 1 y: 0)) isNil.
-	self
-		assert: (map takeProposalNotices select: [ :e | e second = #expired ]) size
-		equals: 2
+	self assert: (self notices select: [ :e | e second = #expired ]) size equals: 2
 ]
 
 { #category : 'tests' }
@@ -477,7 +481,6 @@ BVCArchitectPlotProposalTest >> testRecreatedAreaCannotInheritConsent [
 BVCArchitectPlotProposalTest >> testRefusalEndsWholeProposal [
 	| notices |
 	self betweenNeighbours.
-	map takeProposalNotices.
 	self
 		assert: (map
 				respond: #approve
@@ -492,7 +495,7 @@ BVCArchitectPlotProposalTest >> testRefusalEndsWholeProposal [
 		equals: #refused.
 	self assert: (map proposalAt: 'plan') isNil.
 	self assert: (map areaNamedById: 'Grace') isNil.
-	notices := map takeProposalNotices.
+	notices := self notices.
 	self
 		assert: (notices collect: [ :e | e last ]) asSet
 		equals: #('Grace' 'Ada' 'Jupiter') asSet.
@@ -525,7 +528,7 @@ BVCArchitectPlotProposalTest >> testStandingAllowAndNoUnansweredInterests [
 				in: 'Ada'
 				by: 'Ada') isAllowed.
 	self assert: (map submit: 'plan' by: 'Grace') equals: #approved.
-	self assert: map takeProposalNotices equals: #(#('plan' approved 'Grace')).
+	self assert: self notices equals: #(#('plan' approved 'Grace')).
 	self assert: (map areaForBeacon: 'Grace') owner equals: 'Grace'
 ]
 
@@ -562,9 +565,9 @@ BVCArchitectPlotProposalTest >> testUnanimousForWholeFootprint [
 	self assert: p interests size equals: 4.
 	self assert: p unanswered equals: #('Ada' 'Jupiter') asSet.
 	self assert: p anchors size equals: 2.
-	self assert: map takeProposalNotices size equals: 2.
+	self assert: self notices size equals: 2.
 	self assert: (map submit: 'plan' by: 'Grace') equals: #pending.
-	self assert: map takeProposalNotices isEmpty.
+	self assert: self notices size equals: 2.
 	self
 		assert: (map
 				respond: #approve
@@ -594,14 +597,14 @@ BVCArchitectPlotProposalTest >> testUnanimousForWholeFootprint [
 		equals: #approved.
 	self assert: (map plotsIn: 'Grace') size equals: 2.
 	self assert: (map areaForBeacon: 'Grace') owner equals: 'Grace'.
-	self assert: map takeProposalNotices size equals: 3.
+	self assert: self notices size equals: 3.
 	self
 		assert: (map
 				respond: #refuse
 				to: 'plan'
 				by: 'Jupiter')
 		equals: #approved.
-	self assert: map takeProposalNotices isEmpty
+	self assert: self notices size equals: 3
 ]
 
 { #category : 'tests' }

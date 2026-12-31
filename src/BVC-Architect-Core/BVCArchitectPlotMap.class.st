@@ -43,6 +43,20 @@ BVCArchitectPlotMap >> accepted [
 	^ BVCArchitectPlotDecision new reason: #allowed score: nil
 ]
 
+{ #category : 'notices' }
+BVCArchitectPlotMap >> acknowledge: event for: player [
+	"Request IDs are never reused. A pending receipt cannot consume a terminal outcome."
+
+	| queue |
+	(event isArray and: [ event size = 3 and: [ event last = player ] ])
+		ifFalse: [ ^ false ].
+	notices ifNil: [ ^ false ].
+	queue := notices at: player ifAbsent: [ ^ false ].
+	queue remove: event ifAbsent: [ ^ false ].
+	queue isEmpty ifTrue: [ notices removeKey: player ].
+	^ true
+]
+
 { #category : 'editing' }
 BVCArchitectPlotMap >> add: cell to: areaId [
 	| anchor area decision |
@@ -160,6 +174,57 @@ BVCArchitectPlotMap >> checkAddition: anchor to: area [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotMap >> checkApplications [
+	proposals
+		ifNotNil: [ proposals
+				keysAndValuesDo: [ :id :p |
+					(p identifier = id and: [ closed isNil or: [ (closed includesKey: id) not ] ])
+						ifFalse: [ self error: 'Invalid application identity' ].
+					p checkOn: grid ] ].
+	notices
+		ifNotNil: [ notices
+				keysAndValuesDo: [ :player :queue |
+					queue asSet size = queue size ifFalse: [ self error: 'Duplicate plot notice' ].
+					queue
+						do: [ :event |
+							(event size = 3
+								and: [ event last = player
+										and: [ event second = #pending
+												ifTrue: [ | p |
+													p := proposals at: event first.
+													p isPending and: [ p unanswered includes: player ] ]
+												ifFalse: [ (closed at: event first) = event second ] ] ])
+								ifFalse: [ self error: 'Invalid plot notice' ] ] ] ]
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> checkGrid: expected [
+	(reviewing isNil
+		and: [ clock isNil
+				and: [ grid coreAddress = expected coreAddress
+						and: [ grid coreRadiusMeters = expected coreRadiusMeters ] ] ])
+		ifFalse: [ self error: 'Incorrect plot checkpoint scope' ]
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> checkMembership [
+	| count devices |
+	count := devices := 0.
+	areas
+		keysAndValuesDo: [ :id :area |
+			id = area identifier ifFalse: [ self error: 'Invalid area index' ].
+			area checkIndexes: byPlot beacons: byBeacon.
+			devices := devices + area beaconCount.
+			count := count + (self plotsIn: id) size ].
+	(count = byPlot size and: [ devices = byBeacon size ])
+		ifFalse: [ self error: 'Disconnected plots or orphan beacon' ].
+	byPlot
+		keysDo: [ :anchor |
+			(grid plotAnchorFor: anchor) = anchor
+				ifFalse: [ self error: 'Invalid plot anchor' ] ]
+]
+
+{ #category : 'private' }
 BVCArchitectPlotMap >> checkProtection: decision at: anchor for: player [
 	| details |
 	decision isAllowed ifFalse: [ ^ decision ].
@@ -201,6 +266,17 @@ BVCArchitectPlotMap >> checkRemoval: anchor from: area [
 	^ BVCArchitectPlotDecision new
 		reason: #allowed
 		score: (self scoreAfterRemoving: anchor owner: area owner)
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> checkpointText [
+	"Only the existing GT checkpoint reads this trusted object graph. The clock belongs to the host."
+
+	| snapshot |
+	reviewing ifNotNil: [ self error: 'Cannot save a preview' ].
+	snapshot := self shallowCopy.
+	snapshot clock: nil.
+	^ STON toString: snapshot
 ]
 
 { #category : 'private' }
@@ -277,6 +353,19 @@ BVCArchitectPlotMap >> coverage [
 	^ reviewing
 ]
 
+{ #category : 'private' }
+BVCArchitectPlotMap >> detailsFor: event [
+	| p |
+	event second = #pending ifFalse: [ ^ nil ].
+	p := proposals at: event first.
+	^ {p applicant.
+		p areaId.
+		p name.
+		p anchors.
+		p interests.
+		p deadline}
+]
+
 { #category : 'proposals' }
 BVCArchitectPlotMap >> expireProposals [
 	| seconds |
@@ -309,6 +398,13 @@ BVCArchitectPlotMap >> finish: proposal as: state [
 	players := proposal isPending
 			ifTrue: [ proposal stakeholders ]
 			ifFalse: [ Set new ].
+	players
+		do: [ :player |
+			self
+				acknowledge: {proposal identifier.
+						#pending.
+						player}
+				for: player ].
 	players add: proposal applicant.
 	self
 		notify: proposal
@@ -453,11 +549,30 @@ BVCArchitectPlotMap >> lateralTo: anchor do: aBlock [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotMap >> nextDeadline [
+	| earliest |
+	proposals
+		ifNotNil: [ proposals
+				valuesDo: [ :p |
+					p isPending
+						ifTrue: [ earliest := earliest
+									ifNil: [ p deadline ]
+									ifNotNil: [ earliest min: p deadline ] ] ] ].
+	^ earliest
+]
+
+{ #category : 'notices' }
+BVCArchitectPlotMap >> noticesFor: player limit: count [
+	self expireProposals.
+	^ self queuedFor: player limit: count
+]
+
+{ #category : 'private' }
 BVCArchitectPlotMap >> notify: proposal state: state recipients: players [
-	notices ifNil: [ notices := OrderedCollection new ].
+	notices ifNil: [ notices := Dictionary new ].
 	players
 		do: [ :player |
-			notices
+			(notices at: player copy ifAbsentPut: [ OrderedCollection new ])
 				add: {proposal identifier.
 						state.
 						player copy} ]
@@ -548,6 +663,22 @@ BVCArchitectPlotMap >> publishInto: live [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotMap >> queuedFor: player limit: count [
+	| queue |
+	(count isInteger and: [ count between: 1 and: 64 ])
+		ifFalse: [ self error: 'Invalid notice batch' ].
+	notices ifNil: [ ^ #() ].
+	queue := notices at: player ifAbsent: [ ^ #() ].
+	^ (1 to: (count min: queue size))
+		collect: [ :index |
+			| event |
+			event := queue at: index.
+			{event first copy.
+				event second.
+				event third copy} ]
+]
+
+{ #category : 'private' }
 BVCArchitectPlotMap >> radialTo: anchor do: aBlock [
 	(grid plotBelow: anchor) ifNotNil: [ :below | aBlock value: below ].
 	grid plotsAbove: anchor do: aBlock
@@ -579,6 +710,26 @@ BVCArchitectPlotMap >> recordBuildActivityAt: cell by: actor authorizedBy: mayBu
 	(mayBuild value: actor value: area) ifFalse: [ ^ false ].
 	area recordActivityAt: self now.
 	^ true
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> recoverApplications [
+	"Expire first. Never publish on recovery, even when standing permissions have changed."
+
+	| size |
+	proposals ifNil: [ ^ false ].
+	size := proposals size.
+	self reconcileClaims.
+	proposals values asArray
+		do: [ :p |
+			p isPending
+				ifTrue: [ | stage result |
+					stage := self reviewAt: self now.
+					result := stage review: p cells: p anchors.
+					result = #valid
+						ifTrue: [ (p matches: stage coverage) ifFalse: [ self finish: p as: #stale ] ]
+						ifFalse: [ self finish: p as: result ] ] ].
+	^ size ~= proposals size
 ]
 
 { #category : 'private' }
@@ -644,6 +795,11 @@ BVCArchitectPlotMap >> respond: response to: requestId by: player [
 	(proposal matches: review coverage)
 		ifFalse: [ ^ self finish: proposal as: #stale ].
 	proposal approve: player.
+	self
+		acknowledge: {requestId.
+				#pending.
+				player}
+		for: player.
 	proposal unanswered isEmpty ifFalse: [ ^ #pending ].
 	^ self accept: proposal review: review
 ]
@@ -795,17 +951,6 @@ BVCArchitectPlotMap >> submit: requestId by: player [
 		state: #pending
 		recipients: proposal stakeholders.
 	^ #pending
-]
-
-{ #category : 'proposals' }
-BVCArchitectPlotMap >> takeProposalNotices [
-	"One event per recipient per transition. Delivery belongs to the writer."
-
-	| events |
-	self expireProposals.
-	events := notices ifNil: [ #() ] ifNotNil: [ notices asArray ].
-	notices := nil.
-	^ events
 ]
 
 { #category : 'proposals' }
