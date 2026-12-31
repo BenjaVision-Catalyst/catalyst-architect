@@ -1125,11 +1125,11 @@ BVCArchitectPlotMap >> surveyApplicationFor: actor area: area [
 
 { #category : 'plotting' }
 BVCArchitectPlotMap >> surveyAround: cell and: foot do: visit [
-    "Three face steps from the player and target include all touching corners."
+    "Survey draws three face steps around each anchor. Include the fourth step so the last visible plots can distinguish exterior faces from shared ones."
     | seen wave |
     seen := Set with: (grid plotAnchorFor: cell) with: (grid plotAnchorFor: foot).
     wave := seen copy.
-    3 timesRepeat: [ | next include |
+    4 timesRepeat: [ | next include |
         next := Set new.
         include := [:adjacent | (seen includes: adjacent) ifFalse: [next add: adjacent]].
         wave do: [:anchor |

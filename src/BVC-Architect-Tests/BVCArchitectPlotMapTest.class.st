@@ -576,6 +576,19 @@ BVCArchitectPlotMapTest >> testSurveyAreaSelection [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotMapTest >> testSurveyBoundaryContext [
+    | foot target seen |
+    foot := self x: 0 y: 0.
+    target := self x: 16 y: 0.
+    seen := Set new.
+    map surveyAround: target and: foot do: [:anchor :area | seen add: anchor].
+    self assert: (seen includes: (self x: 4 y: 0)).
+    self assert: (seen includes: (self x: 16 y: 4)).
+    self deny: (seen includes: (self x: 5 y: 0)).
+    self deny: (seen includes: (self x: 16 y: 5))
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotMapTest >> testThresholdEquality [
 	| decision |
 	decision := BVCArchitectPlotDecision new reason: #allowed score: 50.
