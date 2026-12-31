@@ -87,6 +87,51 @@ BVCArchitectPlotMap >> addBeacon: beaconId at: cell in: areaId [
 ]
 
 { #category : 'plotting' }
+BVCArchitectPlotMap >> allows: action by: actor around: point extent: extent [
+    "Cover the signed face projections of a body-space box. Only visit the
+    starting resolution of each intersected plot band, including at seams."
+    | near far minimum maximum start budget |
+    near := (1 to: 3) collect: [ :i | ((point at: i) abs - (extent at: i)) max: 0 ].
+    far := (1 to: 3) collect: [ :i | (point at: i) abs + (extent at: i) ].
+    minimum := (near sum: [ :v | v squared ]) asFloat sqrt floor - grid coreRadiusMeters.
+    maximum := (far sum: [ :v | v squared ]) asFloat sqrt floor - grid coreRadiusMeters.
+    minimum < 4 ifTrue: [
+        (self allows: action by: actor at: grid coreAddress) ifFalse: [ ^ false ] ].
+    start := ((minimum max: 4) - 4) // 8 * 8 + 4.
+    budget := 8192.
+    start to: maximum by: 8 do: [ :course | | resolution |
+        resolution := grid resolutionForCourse: course.
+        grid faces do: [ :face | | axes normal bounds |
+            axes := grid axesForFace: face.
+            normal := axes first.
+            ((point at: normal abs) * normal sign + (extent at: normal abs)) >= near max ifTrue: [
+                bounds := axes allButFirst collect: [ :axis | | x h ratios |
+                    x := (point at: axis abs) * axis sign.
+                    h := extent at: axis abs.
+                    ratios := near max = 0
+                        ifTrue: [ #(-1 1) ]
+                        ifFalse: [ {(x - h) / near max. (x + h) / near max.
+                            (x - h) / (far at: normal abs). (x + h) / (far at: normal abs)} ].
+                    {ratios min max: -1. ratios max min: 1} collect: [ :v |
+                        (grid indexForCoordinate: v resolution: resolution) // 8 * 8 ] ].
+                bounds first first to: bounds first last by: 8 do: [ :u |
+                    bounds last first to: bounds last last by: 8 do: [ :v |
+                        budget := budget - 1.
+                        (budget < 0 or: [ (self allows: action by: actor at:
+                            (grid addressAtFace: face course: course u: u v: v)) not ]) ifTrue: [ ^ false ] ] ] ] ] ].
+    ^ true
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> allows: action by: actor at: cell [
+    | area |
+    area := self areaAt: cell.
+    area ifNil: [ ^ true ].
+    (action == #fixtures and: [ (area permissionFor: actor action: #build) ~= #allow ]) ifTrue: [ ^ false ].
+    ^ (area permissionFor: actor action: action) = #allow
+]
+
+{ #category : 'plotting' }
 BVCArchitectPlotMap >> amendSurvey: prior cells: cells request: request [
     | replacement result |
     self requireString: request.

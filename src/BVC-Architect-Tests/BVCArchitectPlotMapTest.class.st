@@ -241,6 +241,35 @@ BVCArchitectPlotMapTest >> testCourtyardAndDiagonal [
 		assert: ((BVCArchitectPlotSpan new compactnessOf: plots on: grid) - 46.9776) abs < 0.001
 ]
 
+{ #category : 'plotting' }
+BVCArchitectPlotMapTest >> testEditFootprintAcrossSeamAndCore [
+    | point |
+    self foundAt: (grid addressAtX: 936.8 y: 0 z: 937.1).
+    point := #(937.1 0 936.8).
+    self assert: (map allows: #mine by: 'Grace' at: (grid addressAtX: point first y: 0 z: point last)).
+    self deny: (map allows: #mine by: 'Grace' around: point extent: #(0.5 0.5 0.5)).
+    self assert: (map allows: #mine by: 'Jupiter' around: point extent: #(0.5 0.5 0.5)).
+    self assert: (map allows: #mine by: 'Grace' around: #(0 0 0) extent: #(1 1 1)).
+    self assert: (map found: 'core' named: 'Core' owner: 'Jupiter' beacon: 'second' at: grid coreAddress) isAllowed.
+    self deny: (map allows: #mine by: 'Grace' around: #(0 0 5.1) extent: #(0.25 0.25 0.25))
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMapTest >> testEditPermissionsAcrossResolutionChange [
+    | inner outer |
+    inner := grid addressAtX: 0 y: 0 z: 1365.5.
+    outer := grid addressAtX: 0 y: 0 z: 1366.5.
+    self foundAt: inner.
+    self assert: (map areaAt: outer) == (map areaAt: inner).
+    self deny: (map allows: #mine by: 'Grace' around: #(0 0 1366) extent: #(0.5 0.5 0.5)).
+    self assert: (map setPermission: #fixtures for: nil to: #allow in: 'farm' by: 'Jupiter') isAllowed.
+    self deny: (map allows: #fixtures by: 'Grace' at: outer).
+    self assert: (map setPermission: #build for: 'Grace' to: #allow in: 'farm' by: 'Jupiter') isAllowed.
+    self assert: (map allows: #fixtures by: 'Grace' at: outer).
+    self deny: (map allows: #mine by: 'Grace' at: outer).
+    self assert: (map allows: #mine by: 'Grace' around: #(0 0 1380) extent: #(1 1 1))
+]
+
 { #category : 'tests' }
 BVCArchitectPlotMapTest >> testIndependentAreasWithOneOwner [
 	| end bridge |
