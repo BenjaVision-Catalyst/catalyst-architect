@@ -487,6 +487,31 @@ BVCArchitectPlotMapTest >> testStalePreviewAfterRelease [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotMapTest >> testSurveyAreaSelection [
+    | west east centre pick area seen |
+    west := self x: 0 y: 0.
+    centre := self x: 1 y: 0.
+    east := self x: 2 y: 0.
+    self foundAt: west.
+    self assert: (map found: 'mill' named: 'Mill' owner: 'Jupiter' beacon: 'b' at: east) isAllowed.
+    pick := [:foot | map surveyTarget: centre standing: foot by: 'Jupiter' adding: true].
+    self assert: (pick value: centre) second reason equals: #ambiguous.
+    self assert: (pick value: east) first identifier equals: 'mill'.
+    area := (pick value: west) first.
+    self assert: area identifier equals: 'farm'.
+    self deny: (area displayColour: 123 by: 'Ada').
+    self assert: (area displayColour: 123 by: 'Jupiter').
+    self assert: (map add: centre to: 'farm') isAllowed.
+    self assert: (map addBeacon: 'another' at: centre in: 'farm') isAllowed.
+    self assert: (map areaForBeacon: 'another') displayColour equals: 123.
+    self assert: (map surveyTarget: centre standing: east by: 'Jupiter' adding: false) first == area.
+    self assert: (map surveyTarget: centre standing: east by: 'Ada' adding: false) second reason equals: #denied.
+    seen := Set new.
+    map surveyAround: west and: centre do: [:anchor :each | each ifNotNil: [seen add: anchor]].
+    self assert: seen size equals: 3
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotMapTest >> testThresholdEquality [
 	| decision |
 	decision := BVCArchitectPlotDecision new reason: #allowed score: 50.

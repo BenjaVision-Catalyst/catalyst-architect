@@ -76,6 +76,28 @@ BVCArchitectPlotProposalTest >> start: requestId by: player x: x y: y [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotProposalTest >> testAutomaticSurveyApplication [
+    | first second notice |
+    self found: 'Ada' x: 0 y: 0.
+    self found: 'Grace' x: 2 y: 0.
+    first := self x: 1 y: 0.
+    second := self x: 1 y: 1.
+    self assert: (map surveyEdit: first standing: first by: 'Grace' adding: true area: 'Grace' request: 'plan') equals: #pending.
+    notice := (map queuedFor: 'Ada' limit: 32) first.
+    now := 3600.
+    self assert: (map surveyEdit: second standing: first by: 'Grace' adding: true area: 'Grace' request: 'expanded') equals: #pending.
+    self assert: (map queuedFor: 'Ada' limit: 32) size equals: 1.
+    self deny: (map acknowledge: notice for: 'Ada').
+    self assert: (map respond: #approve to: 'plan' by: 'Ada') equals: #superseded.
+    self assert: (map proposalAt: 'expanded') deadline equals: 604800.
+    self assert: (map proposalAt: 'expanded') anchors size equals: 2.
+    self assert: (map plotsIn: 'Grace') size equals: 1.
+    self assert: (map surveyEdit: second standing: first by: 'Grace' adding: false area: 'Grace' request: 'undo') equals: #pending.
+    self assert: (map surveyEdit: first standing: first by: 'Grace' adding: false area: 'Grace' request: 'cancel') equals: #withdrawn.
+    self assert: (map queuedFor: 'Ada' limit: 32) isEmpty
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotProposalTest >> testCompactnessRecheckedBeforeApproval [
 	self
 		found: 'Ada'

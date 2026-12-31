@@ -10,7 +10,8 @@ Class {
 		'owner',
 		'beacons',
 		'permissions',
-		'lastActivity'
+		'lastActivity',
+		'displayColour'
 	],
 	#category : 'BVC-Architect-Core',
 	#package : 'BVC-Architect-Core'
@@ -40,6 +41,20 @@ BVCArchitectPlottedArea >> checkIndexes: byPlot beacons: byBeacon [
 					((#(connect reserve) identityIncludes: key first)
 						and: [ #(allow deny) identityIncludes: rule ])
 						ifFalse: [ self error: 'Invalid standing permission' ] ] ]
+]
+
+{ #category : 'accessing' }
+BVCArchitectPlottedArea >> displayColour [
+    "Packed sRGB. Existing areas use the Survey cyan until configured."
+    ^ displayColour ifNil: [ 16r39C9ED ]
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlottedArea >> displayColour: rgb by: actor [
+    actor = owner ifFalse: [ ^ false ].
+    (rgb isInteger and: [rgb between: 0 and: 16rFFFFFF]) ifFalse: [ ^ false ].
+    displayColour := rgb.
+    ^ true
 ]
 
 { #category : 'accessing' }

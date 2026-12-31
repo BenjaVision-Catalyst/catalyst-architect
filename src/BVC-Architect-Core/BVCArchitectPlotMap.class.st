@@ -86,6 +86,48 @@ BVCArchitectPlotMap >> addBeacon: beaconId at: cell in: areaId [
 	^ self accepted
 ]
 
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> amendSurvey: prior cells: cells request: request [
+    | replacement result |
+    self requireString: request.
+    (self statusOf: request) = #unknownProposal ifFalse: [ ^ #duplicateProposal ].
+    cells isEmpty ifTrue: [ ^ self retireSurvey: prior state: #withdrawn ].
+    replacement := BVCArchitectPlotProposal new id: request applicant: prior applicant
+        area: prior areaId target: prior target named: prior name beacon: nil.
+    result := self revise: replacement cells: cells.
+    result = #draft ifFalse: [ ^ result ].
+    self retireSurvey: prior state: #superseded.
+    result := self submit: request by: prior applicant.
+    (result = #pending and: [prior isPending]) ifTrue: [
+        replacement submittedAt: prior deadline - (7 * 86400)].
+    ^ result
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> answerNotice: identifier state: state response: response by: actor [
+    "A receipt cannot vote, and a stale response cannot change standing permissions."
+    | queue event decision result proposal rules |
+    queue := self noticesFor: actor limit: 1.
+    queue isEmpty ifTrue: [ ^ #stale ].
+    event := queue first.
+    (event first = identifier and: [event second asString = state]) ifFalse: [ ^ #stale ].
+    event second = #pending ifFalse: [
+        response = 'ack' ifFalse: [ ^ #invalidResponse ].
+        self acknowledge: event for: actor.
+        ^ #received ].
+    (#('approve' 'refuse' 'allow' 'deny') includes: response) ifFalse: [ ^ #invalidResponse ].
+    decision := (#('approve' 'allow') includes: response) ifTrue: [#approve] ifFalse: [#refuse].
+    proposal := self proposalAt: identifier.
+    rules := proposal interests select: [:entry | entry fourth = actor and: [entry last = #ask]].
+    result := self respond: decision to: identifier by: actor.
+    ((#('allow' 'deny') includes: response) and: [#(pending approved refused) includes: result]) ifTrue: [
+        rules do: [:entry |
+            self setPermission: entry fifth for: proposal applicant
+                to: (decision = #approve ifTrue: [#allow] ifFalse: [#deny])
+                in: entry second by: actor]].
+    ^ result
+]
+
 { #category : 'accessing' }
 BVCArchitectPlotMap >> areaAt: cell [
 	^ byPlot at: (grid plotAnchorFor: cell) ifAbsent: [ nil ]
@@ -624,6 +666,16 @@ BVCArchitectPlotMap >> now [
 		ifNotNil: [ clock value ]
 ]
 
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> placeBeacon: id named: title by: actor atCentimetres: coordinates [
+    | cell area |
+    cell := grid addressAtX: coordinates first / 100.0 y: coordinates second / 100.0 z: coordinates third / 100.0.
+    area := self areaAt: cell.
+    area ifNil: [ ^ self found: id named: title owner: actor beacon: id at: cell ].
+    area owner = actor ifFalse: [ ^ self reject: #denied ].
+    ^ self addBeacon: id at: cell in: area identifier
+]
+
 { #category : 'accessing' }
 BVCArchitectPlotMap >> plotsIn: areaId [
 	| area |
@@ -888,6 +940,17 @@ BVCArchitectPlotMap >> restoreIndex [
 	byPlot := index
 ]
 
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> retireSurvey: application state: state [
+    "New geometry gets a fresh vote identity. Retire the obsolete pending event silently."
+    application stakeholders do: [:stakeholder |
+        self acknowledge: {application identifier. #pending. stakeholder} for: stakeholder].
+    proposals removeKey: application identifier.
+    closed ifNil: [closed := Dictionary new].
+    closed at: application identifier put: state.
+    ^ state
+]
+
 { #category : 'private' }
 BVCArchitectPlotMap >> review: proposal cells: cells [
 	"Replay through the normal founding and addition rules. Retry disconnected cells after a draft bridge is removed if another route remains."
@@ -1035,6 +1098,116 @@ BVCArchitectPlotMap >> submit: requestId by: player [
 		state: #pending
 		recipients: proposal stakeholders.
 	^ #pending
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> surveyAddress: parts [
+    parts = #(0 0 0 0) ifTrue: [ ^ grid coreAddress ].
+    ^ grid addressAtFace: (grid faces at: parts first + 1) course: parts second - 1 u: parts third v: parts fourth
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> surveyApplicationFor: actor area: area [
+    proposals ifNil: [ ^ nil ].
+    ^ proposals values detect: [:p | p applicant = actor and: [p target == area]] ifNone: [nil]
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> surveyAround: cell and: foot do: visit [
+    "Three face steps from the player and target include all touching corners."
+    | seen wave |
+    seen := Set with: (grid plotAnchorFor: cell) with: (grid plotAnchorFor: foot).
+    wave := seen copy.
+    3 timesRepeat: [ | next include |
+        next := Set new.
+        include := [:adjacent | (seen includes: adjacent) ifFalse: [next add: adjacent]].
+        wave do: [:anchor |
+            self radialTo: anchor do: include.
+            self lateralTo: anchor do: include].
+        seen addAll: next.
+        wave := next ].
+    seen do: [:anchor | visit value: anchor value: (byPlot at: anchor ifAbsent: [nil])]
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> surveyAround: cell and: foot for: actor do: visit [
+    | drafts |
+    drafts := Dictionary new.
+    proposals ifNotNil: [ proposals values do: [:p |
+        (p applicant = actor and: [p target notNil]) ifTrue: [
+            p anchors do: [:a | drafts at: a put: p]]]].
+    self surveyAround: cell and: foot do: [:a :area |
+        area ifNil: [drafts at: a ifPresent: [:p | visit value: a value: p target value: (p isPending ifTrue: [#pending] ifFalse: [#draft])]]
+             ifNotNil: [visit value: a value: area value: #permanent]]
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> surveyEdit: cell standing: foot by: actor adding: adding area: identifier request: request [
+    | selection area decision application anchor result |
+    self expireProposals.
+    selection := self surveySelection: cell standing: foot by: actor adding: adding.
+    area := selection first.
+    (area notNil and: [area identifier = identifier and: [area owner = actor]]) ifFalse: [ ^ #stale ].
+    decision := selection second.
+    application := self surveyApplicationFor: actor area: area.
+    anchor := grid plotAnchorFor: cell.
+    decision reason = #withdraw ifTrue: [
+        ^ self amendSurvey: application cells: (application anchors copyWithout: anchor) request: request].
+    decision reason = #conditional ifTrue: [
+        application ifNotNil: [
+            ^ self amendSurvey: application cells: (application anchors copyWith: anchor) request: request].
+        result := self propose: anchor to: identifier as: request by: actor.
+        result = #draft ifFalse: [ ^ result ].
+        ^ self submit: request by: actor ].
+    decision isAllowed ifFalse: [ ^ decision reason ].
+    ^ (adding ifTrue: [self add: anchor to: identifier] ifFalse: [self remove: anchor from: identifier]) reason
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> surveySelection: cell standing: foot by: actor adding: adding [
+    "Include only the applicant's valid conditional bridges. Never publish review indexes."
+    | selection review candidates selected |
+    selection := self surveyTarget: cell standing: foot by: actor adding: adding.
+    proposals ifNil: [ ^ selection ].
+    candidates := proposals values select: [:p | p applicant = actor and: [
+        p target notNil]].
+    candidates isEmpty ifTrue: [ ^ selection ].
+    adding ifFalse: [
+        selection first ifNotNil: [ ^ selection ].
+        selected := candidates detect: [:p | p anchors includes: (grid plotAnchorFor: cell)] ifNone: [nil].
+        selected ifNil: [ ^ selection ].
+        ^ {selected target. self reject: #withdraw} ].
+    review := self reviewAt: self now.
+    candidates do: [:p |
+        (review review: p cells: p anchors) = #valid ifFalse: [ ^ selection ]].
+    selection := review surveyTarget: cell standing: foot by: actor adding: true.
+    (selection first notNil and: [selection second isAllowed and: [
+        (self surveyApplicationFor: actor area: selection first) notNil]]) ifTrue: [
+            ^ {selection first. BVCArchitectPlotDecision new reason: #conditional score: selection second compactness} ].
+    ^ selection
+]
+
+{ #category : 'plotting' }
+BVCArchitectPlotMap >> surveyTarget: cell standing: foot by: actor adding: adding [
+    "Answer the named area and the same decision used by the writer. Never choose by dictionary order."
+    | anchor area choices visit |
+    anchor := grid plotAnchorFor: cell.
+    area := byPlot at: anchor ifAbsent: [nil].
+    area ifNotNil: [
+        adding ifTrue: [ ^ {area. self reject: #occupied} ].
+        area owner = actor ifFalse: [ ^ {area. self reject: #denied} ].
+        ^ {area. self checkRemoval: anchor from: area} ].
+    adding ifFalse: [ ^ {nil. self reject: #notMember} ].
+    choices := Set new.
+    visit := [:adjacent |
+        byPlot at: adjacent ifPresent: [:each |
+            each owner = actor ifTrue: [choices add: each]]].
+    self radialTo: anchor do: visit.
+    self lateralTo: anchor do: visit.
+    choices isEmpty ifTrue: [ ^ {nil. self reject: #disconnected} ].
+    area := choices size = 1 ifTrue: [choices anyOne] ifFalse: [self areaAt: foot].
+    (choices includes: area) ifFalse: [ ^ {nil. self reject: #ambiguous} ].
+    ^ {area. self checkAddition: anchor to: area}
 ]
 
 { #category : 'proposals' }
