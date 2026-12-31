@@ -68,7 +68,7 @@ BVCArchitectPlotStore >> commit: candidate [
 
 	| next restored committed |
 	candidate checkReplayBudget.
-	next := {1.
+	next := {2.
 			world.
 			self revision + 1.
 			candidate checkpointText}.
@@ -118,13 +118,17 @@ BVCArchitectPlotStore >> create [
 BVCArchitectPlotStore >> decode: snapshot [
 	| restored |
 	self checkPayload: snapshot fourth.
-	restored := STON fromString: snapshot fourth.
+	restored := STON reader
+			on: snapshot fourth readStream;
+			allowComplexMapKeys: true;
+			next.
 	restored class = BVCArchitectPlotMap
 		ifFalse: [ self error: 'Invalid plot checkpoint' ].
 	restored checkGrid: grid.
 	restored
 		restoreIndex;
 		checkReplayBudget.
+	(snapshot first = 1 and: [ clock isNil ]) ifTrue: [ restored migrateGTSeconds ].
 	restored clock: clock.
 	^ restored
 ]
@@ -205,7 +209,7 @@ BVCArchitectPlotStore >> recover [
 	saved := devices at: self key.
 	(saved isArray
 		and: [ saved size = 4
-				and: [ saved first = 1
+				and: [ (#(1 2) includes: saved first)
 						and: [ saved second = world and: [ saved third isInteger and: [ saved third > 0 ] ] ] ] ])
 		ifFalse: [ self error: 'Unsupported plot checkpoint' ].
 	restored := self decode: saved.
@@ -228,7 +232,7 @@ BVCArchitectPlotStore >> requireCurrent [
 
 { #category : 'sessions' }
 BVCArchitectPlotStore >> retry [
-	listeners valuesDo: [ :listener | listener last removeAll ].
+	listeners valuesDo: [ :listener | listener at: 3 put: Set new ].
 	self deliver
 ]
 

@@ -90,7 +90,10 @@ BVCArchitectPlotRecoveryTest >> pending [
 
 { #category : 'helpers' }
 BVCArchitectPlotRecoveryTest >> restart [
-	devices := STON fromString: saved.
+	devices := STON reader
+			on: saved readStream;
+			allowComplexMapKeys: true;
+			next.
 	store := self newStore.
 	store recover
 ]
@@ -268,6 +271,75 @@ BVCArchitectPlotRecoveryTest >> testExpiryOnActiveOwnerTurn [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotRecoveryTest >> testExplicitRetryKeepsStableEvent [
+	self connect: 4 as: 'Ada'.
+	self pending.
+	store retry.
+	self assert: events size equals: 2.
+	self assert: events first second equals: events last second.
+	self assert: (store acknowledge: events last second on: 4).
+	store retry.
+	self assert: events size equals: 2
+]
+
+{ #category : 'tests' }
+BVCArchitectPlotRecoveryTest >> testLegacyGTSecondsPreserveExpiry [
+	| instant legacy cell key |
+	instant := DateAndTime now asUnixTime asInteger.
+	legacy := BVCArchitectPlotMap on: grid clock: [ instant + 2177452800 ].
+	cell := self cell: 0.
+	legacy
+		found: 'farm'
+		named: 'Farm'
+		owner: 'Ada'
+		beacon: 'a'
+		at: cell.
+	legacy
+		propose: (self cell: 1)
+		found: 'city'
+		named: 'City'
+		beacon: 'b'
+		as: 'id'
+		by: 'Grace'.
+	legacy submit: 'id' by: 'Grace'.
+	key := world copyWith: #plotsV1.
+	devices
+		at: key
+		put: {1.
+				world.
+				4.
+				legacy checkpointText}.
+	store := BVCArchitectPlotStore new
+			devices: devices
+			world: world
+			grid: grid
+			clock: nil
+			sessions: sessions
+			checkpoint: [ true ].
+	store recover.
+	self
+		assert: (store read: [ :m | (m proposalAt: 'id') deadline ])
+		equals: instant + 604800.
+	self
+		assert: (store
+				read: [ :m | (m areaAt: cell) remainingWidth: 1 at: instant + (120 * 86400) ])
+		equals: 0.
+	store
+		write: [ :m |
+			m
+				setPermission: #reserve
+				for: 'Grace'
+				to: #allow
+				in: 'farm'
+				by: 'Ada' ].
+	self assert: (devices at: key) first equals: 2.
+	store recover.
+	self
+		assert: (store read: [ :m | (m proposalAt: 'id') deadline ])
+		equals: instant + 604800
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotRecoveryTest >> testMissingUnknownOrWrongScopeFailsClosed [
 	| key original |
 	key := world copyWith: #plotsV1.
@@ -276,7 +348,7 @@ BVCArchitectPlotRecoveryTest >> testMissingUnknownOrWrongScopeFailsClosed [
 	devices
 		at: key
 		put: (original copy
-				at: 1 put: 2;
+				at: 1 put: 999;
 				yourself).
 	self should: [ self newStore recover ] raise: Error.
 	devices

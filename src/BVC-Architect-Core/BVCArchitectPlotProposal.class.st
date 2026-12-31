@@ -32,7 +32,7 @@ BVCArchitectPlotProposal >> applicant [
 
 { #category : 'private' }
 BVCArchitectPlotProposal >> approve: player [
-	approvals add: player copy
+	approvals := approvals asArray copyWith: player copy
 ]
 
 { #category : 'accessing' }
@@ -51,7 +51,7 @@ BVCArchitectPlotProposal >> checkOn: grid [
 		ifFalse: [ self error: 'Invalid proposal geometry' ].
 	anchors
 		do: [ :a | (grid plotAnchorFor: a) = a ifFalse: [ self error: 'Invalid proposal anchor' ] ].
-	(approvals difference: self stakeholders) isEmpty
+	(approvals asSet difference: self stakeholders) isEmpty
 		ifFalse: [ self error: 'Invalid recorded consent' ].
 	self isPending
 		ifTrue: [ (deadline isNumber and: [ self unanswered notEmpty ])
@@ -80,7 +80,7 @@ BVCArchitectPlotProposal >> id: requestId applicant: player area: id target: exi
 	title := aName copy.
 	beacon := beaconId ifNotNil: [ beaconId copy ].
 	anchors := #().
-	approvals := Set new
+	approvals := #()
 ]
 
 { #category : 'accessing' }
@@ -127,6 +127,18 @@ BVCArchitectPlotProposal >> matches: current [
 { #category : 'accessing' }
 BVCArchitectPlotProposal >> name [
 	^ title copy
+]
+
+{ #category : 'private' }
+BVCArchitectPlotProposal >> restoreCoverageIndex [
+	"Composite keys may have been inserted while STON references were unresolved."
+
+	coverage rehash
+]
+
+{ #category : 'private' }
+BVCArchitectPlotProposal >> shiftDeadlineBy: seconds [
+	deadline ifNotNil: [ deadline := deadline + seconds ]
 ]
 
 { #category : 'accessing' }

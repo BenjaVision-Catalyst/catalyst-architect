@@ -100,6 +100,11 @@ BVCArchitectPlottedArea >> remainingWidth: width at: seconds [
 ]
 
 { #category : 'private' }
+BVCArchitectPlottedArea >> restorePermissionIndex [
+	permissions ifNotNil: [ permissions rehash ]
+]
+
+{ #category : 'private' }
 BVCArchitectPlottedArea >> set: action for: player to: rule [
 	| key |
 	key := {action.
@@ -108,6 +113,11 @@ BVCArchitectPlottedArea >> set: action for: player to: rule [
 	rule = #ask
 		ifTrue: [ permissions removeKey: key ifAbsent: [  ] ]
 		ifFalse: [ permissions at: key put: rule ]
+]
+
+{ #category : 'private' }
+BVCArchitectPlottedArea >> shiftActivityBy: seconds [
+	lastActivity := lastActivity + seconds
 ]
 
 { #category : 'private' }

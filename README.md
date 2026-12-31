@@ -182,6 +182,14 @@ and notices. It expires overdue requests before reviewing remaining pending
 applications. It preserves absolute deadlines, activity times and closed IDs.
 Rebind the clock and session receiver on each open.
 
+The default clock records whole Unix seconds on both GT and GemStone.
+Version 2 checkpoints use that epoch. Version 1 checkpoints written with
+GT's default clock convert activity times and absolute deadlines from
+1901 on read. The next write records version 2. Injected test clocks keep
+their own units across a round trip. Use the same clock convention to reopen.
+The GT reader allows composite keys only for these trusted snapshots and
+rebuilds their indexes after resolving object references.
+
 The delivery identity within a world is `{requestId. state. recipient}`.
 Deduplicate by this identity before acknowledging. Delivery is at least
 once. Acknowledging receipt has no effect on consent. An authenticated

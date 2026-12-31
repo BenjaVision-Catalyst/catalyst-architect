@@ -366,7 +366,7 @@ BVCArchitectPlotMap >> consumeHoldingIn: nearby at: seconds into: affected [
 			distance
 				ifNotNil: [ distance < nearest
 						ifTrue: [ nearest := distance.
-							contributors removeAll ].
+							contributors := Set new ].
 					distance = nearest ifTrue: [ contributors add: (byPlot at: p) ] ] ].
 	nearest = 1 ifTrue: [ ^ self ].
 	width := self rings widthFor: holding stars: (self starsFor: ownerId).
@@ -579,6 +579,15 @@ BVCArchitectPlotMap >> lateralTo: anchor do: aBlock [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotMap >> migrateGTSeconds [
+	"Version one used the GT 1901 epoch for the default clock. Preserve elapsed time."
+
+	areas valuesDo: [ :area | area shiftActivityBy: -2177452800 ].
+	proposals
+		ifNotNil: [ proposals valuesDo: [ :p | p shiftDeadlineBy: -2177452800 ] ]
+]
+
+{ #category : 'private' }
 BVCArchitectPlotMap >> nextDeadline [
 	| earliest |
 	proposals
@@ -610,7 +619,9 @@ BVCArchitectPlotMap >> notify: proposal state: state recipients: players [
 
 { #category : 'private' }
 BVCArchitectPlotMap >> now [
-	^ clock ifNil: [ DateAndTime now asSeconds ] ifNotNil: [ clock value ]
+	^ clock
+		ifNil: [ DateAndTime now asUnixTime asInteger ]
+		ifNotNil: [ clock value ]
 ]
 
 { #category : 'accessing' }
@@ -847,7 +858,11 @@ BVCArchitectPlotMap >> restoreIndex [
 	"Legacy embedded checkpoints already have an address dictionary."
 
 	| index |
-	byPlot isDictionary ifTrue: [ ^ self ].
+	proposals ifNotNil: [ proposals valuesDo: [ :p | p restoreCoverageIndex ] ].
+	areas valuesDo: [ :area | area restorePermissionIndex ].
+	byPlot isDictionary
+		ifTrue: [ byPlot rehash.
+			^ self ].
 	(byPlot isArray and: [ byPlot size = 2 and: [ byPlot first = #coordinatesV1 ] ])
 		ifFalse: [ self error: 'Unknown plot index' ].
 	index := Dictionary new.
