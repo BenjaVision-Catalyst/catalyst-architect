@@ -269,13 +269,43 @@ BVCArchitectPlotMap >> checkRemoval: anchor from: area [
 ]
 
 { #category : 'private' }
-BVCArchitectPlotMap >> checkpointText [
-	"Only the existing GT checkpoint reads this trusted object graph. The clock belongs to the host."
+BVCArchitectPlotMap >> checkReplayBudget [
+	"A bridge edit can defer each subsequent cell. Bound attempts and weight successful additions by the largest possible affected holding."
 
-	| snapshot |
+	| attempts work |
+	proposals ifNil: [ ^ self ].
+	attempts := work := 0.
+	proposals
+		valuesDo: [ :p |
+			p isPending
+				ifTrue: [ | n |
+					n := p anchors size.
+					attempts := attempts + (n * (n + 1) // 2).
+					work := work + (n * (byPlot size + n)).
+					(attempts > 256 or: [ work > 65536 ])
+						ifTrue: [ self error: 'Plot checkpoint exceeds GT proposal replay budget' ] ] ]
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> checkpointText [
+	"Group anchors by the same area, face and course. Store one U,V pair per plot, without repeating address objects."
+
+	| snapshot groups |
 	reviewing ifNotNil: [ self error: 'Cannot save a preview' ].
+	groups := Dictionary new.
+	byPlot
+		keysAndValuesDo: [ :a :area |
+			| coords |
+			coords := groups
+					at: {area.
+							a face.
+							a course}
+					ifAbsentPut: [ OrderedCollection new ].
+			coords
+				add: a u;
+				add: a v ].
 	snapshot := self shallowCopy.
-	snapshot clock: nil.
+	snapshot prepareSnapshot: groups.
 	^ STON toString: snapshot
 ]
 
@@ -605,6 +635,14 @@ BVCArchitectPlotMap >> prepareReviewAt: seconds [
 	notices := nil
 ]
 
+{ #category : 'private' }
+BVCArchitectPlotMap >> prepareSnapshot: groups [
+	clock := nil.
+	byPlot := {#coordinatesV1.
+			groups associations
+				collect: [ :assoc | assoc key copyWith: assoc value asArray ]}
+]
+
 { #category : 'checking' }
 BVCArchitectPlotMap >> previewAddition: cell to: areaId [
 	^ self
@@ -802,6 +840,37 @@ BVCArchitectPlotMap >> respond: response to: requestId by: player [
 		for: player.
 	proposal unanswered isEmpty ifFalse: [ ^ #pending ].
 	^ self accept: proposal review: review
+]
+
+{ #category : 'private' }
+BVCArchitectPlotMap >> restoreIndex [
+	"Legacy embedded checkpoints already have an address dictionary."
+
+	| index |
+	byPlot isDictionary ifTrue: [ ^ self ].
+	(byPlot isArray and: [ byPlot size = 2 and: [ byPlot first = #coordinatesV1 ] ])
+		ifFalse: [ self error: 'Unknown plot index' ].
+	index := Dictionary new.
+	byPlot second
+		do: [ :row |
+			| area coords |
+			area := row first.
+			(areas at: area identifier) == area
+				ifFalse: [ self error: 'Unknown plot owner area' ].
+			coords := row fourth.
+			1
+				to: coords size
+				by: 2
+				do: [ :i |
+					| anchor |
+					anchor := grid
+							addressAtFace: row second
+							course: row third
+							u: (coords at: i)
+							v: (coords at: i + 1).
+					(index includesKey: anchor) ifTrue: [ self error: 'Duplicate plot' ].
+					index at: anchor put: area ] ].
+	byPlot := index
 ]
 
 { #category : 'private' }

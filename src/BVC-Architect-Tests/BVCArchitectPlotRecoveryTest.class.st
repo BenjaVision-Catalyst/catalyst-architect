@@ -168,6 +168,33 @@ BVCArchitectPlotRecoveryTest >> testCheckpointFailureRollsBackBeforeDelivery [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotRecoveryTest >> testCompactIndexKeepsCoreAndSubdividedContacts [
+	| parent child |
+	parent := grid
+			addressAtFace: #px
+			course: 4
+			u: 0
+			v: 0.
+	grid plotsAbove: parent do: [ :p | child := p ].
+	store
+		write: [ :m |
+			m
+				found: 'a'
+				named: 'City'
+				owner: 'Ada'
+				beacon: 'w'
+				at: grid coreAddress.
+			m add: parent to: 'a'.
+			m add: child to: 'a' ].
+	self restart.
+	self
+		assert: (store read: [ :m | m plotsIn: 'a' ])
+		equals: {grid coreAddress.
+				parent.
+				child} asSet
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotRecoveryTest >> testConnectedRetryAndDurableReceipt [
 	| notice |
 	self connect: 3 as: 'Ada'.
@@ -274,6 +301,54 @@ BVCArchitectPlotRecoveryTest >> testMissingUnknownOrWrongScopeFailsClosed [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotRecoveryTest >> testPendingReplayBudgetFailsBeforePublication [
+	| before neighbour |
+	neighbour := grid
+			addressAtFace: #px
+			course: 4
+			u: 0
+			v: 0.
+	store
+		write: [ :m |
+			m
+				found: 'core'
+				named: 'Core'
+				owner: 'Ada'
+				beacon: 'w'
+				at: grid coreAddress.
+			1
+				to: 256
+				do: [ :i |
+					| id |
+					id := i asString.
+					m
+						propose: neighbour
+						found: id
+						named: id
+						beacon: id
+						as: id
+						by: 'Grace'.
+					m submit: id by: 'Grace' ] ].
+	before := saved.
+	self
+		should: [ store
+				write: [ :m |
+					m
+						propose: neighbour
+						found: 'new'
+						named: 'New'
+						beacon: 'n'
+						as: 'more'
+						by: 'Grace'.
+					m submit: 'more' by: 'Grace' ] ]
+		raise: Error.
+	self assert: saved equals: before.
+	self restart.
+	self assert: (store read: [ :m | m statusOf: '256' ]) equals: #pending.
+	self assert: (store read: [ :m | m statusOf: 'more' ]) equals: #unknownProposal
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotRecoveryTest >> testPlotPermissionsBeaconsAndDraftSurvive [
 	store
 		write: [ :m |
@@ -325,6 +400,29 @@ BVCArchitectPlotRecoveryTest >> testPlotPermissionsBeaconsAndDraftSurvive [
 ]
 
 { #category : 'tests' }
+BVCArchitectPlotRecoveryTest >> testReadEmbeddedVersionOne [
+	| old |
+	old := BVCArchitectPlotMap on: grid.
+	old
+		found: 'old'
+		named: 'Old'
+		owner: 'Ada'
+		beacon: 'w'
+		at: (self cell: 0).
+	devices
+		at: (world copyWith: #plotsV1)
+		put: {1.
+				world.
+				8.
+				STON toString: old}.
+	store := self newStore recover.
+	self assert: store revision equals: 8.
+	store write: [ :m | m add: (self cell: 1) to: 'old' ].
+	self restart.
+	self assert: (store read: [ :m | m plotsIn: 'old' ]) size equals: 2
+]
+
+{ #category : 'tests' }
 BVCArchitectPlotRecoveryTest >> testReceiptFailureRetriesAfterRestart [
 	self pending.
 	store := self checkpointing: [ false ].
@@ -369,6 +467,28 @@ BVCArchitectPlotRecoveryTest >> testRestartWithPartialVote [
 	self
 		assert: (store read: [ :m | m noticesFor: 'Ada' limit: 1 ])
 		equals: #(#('plan' approved 'Ada'))
+]
+
+{ #category : 'tests' }
+BVCArchitectPlotRecoveryTest >> testSnapshotBudgetCountsUtf8AndRollsBack [
+	| before value |
+	before := saved.
+	value := String
+			new: store snapshotByteLimit // 2
+			withAll: (Character value: 233).
+	self
+		should: [ store
+				write: [ :m |
+					m
+						found: 'a'
+						named: value
+						owner: 'Ada'
+						beacon: 'w'
+						at: grid coreAddress ] ]
+		raise: Error.
+	self assert: saved = before.
+	self restart.
+	self assert: (store read: [ :m | m areaAt: grid coreAddress ]) isNil
 ]
 
 { #category : 'tests' }

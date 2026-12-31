@@ -55,10 +55,19 @@ BVCArchitectPlotStore >> apply: change [
 ]
 
 { #category : 'private' }
+BVCArchitectPlotStore >> checkPayload: text [
+	(text isString
+		and: [ text size <= self snapshotByteLimit
+				and: [ text utf8Encoded size <= self snapshotByteLimit ] ])
+		ifFalse: [ self error: 'Plot snapshot exceeds GT byte budget' ]
+]
+
+{ #category : 'private' }
 BVCArchitectPlotStore >> commit: candidate [
 	"Install in the existing world checkpoint. Roll back before sending if the host cannot persist."
 
 	| next restored committed |
+	candidate checkReplayBudget.
 	next := {1.
 			world.
 			self revision + 1.
@@ -108,10 +117,14 @@ BVCArchitectPlotStore >> create [
 { #category : 'private' }
 BVCArchitectPlotStore >> decode: snapshot [
 	| restored |
+	self checkPayload: snapshot fourth.
 	restored := STON fromString: snapshot fourth.
 	restored class = BVCArchitectPlotMap
 		ifFalse: [ self error: 'Invalid plot checkpoint' ].
 	restored checkGrid: grid.
+	restored
+		restoreIndex;
+		checkReplayBudget.
 	restored clock: clock.
 	^ restored
 ]
@@ -248,6 +261,13 @@ BVCArchitectPlotStore >> sendTo: listener on: connection [
 						do: [ :error |
 							sent remove: event ifAbsent: [  ].
 							^ self ] ] ]
+]
+
+{ #category : 'accessing' }
+BVCArchitectPlotStore >> snapshotByteLimit [
+	"Initial GT deployment envelope. No truncation or retention by eviction."
+
+	^ 524288
 ]
 
 { #category : 'transactions' }
